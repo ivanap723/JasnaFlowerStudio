@@ -37,7 +37,6 @@ if (productName) {
 }
 
 const form = document.getElementById("order-form");
-const status = document.getElementById("form-status");
 
 // Loads colors from the server and draws them. Picks the buyer already made are kept,
 // unless that color has meanwhile run out. Called on page load and after every order attempt.
@@ -51,7 +50,7 @@ async function refreshOptions() {
   updateColorLimit();
 }
 
-refreshOptions().catch(() => { status.textContent = "Opcije trenutno nisu dostupne. Pokušajte kasnije."; });
+refreshOptions().catch(() => { showMessage("Opcije trenutno nisu dostupne. Pokušajte kasnije.", "error"); });
 
 // Out-of-stock colors stay disabled; once 2 colors are picked, the remaining ones are disabled too.
 function updateColorLimit() {
@@ -64,7 +63,7 @@ form.addEventListener("change", (e) => { if (e.target.name === "color") updateCo
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!form.querySelector('input[name="color"]:checked')) {
-    status.textContent = "Izaberite bar jednu boju.";
+    showMessage("Izaberite bar jednu boju.", "error");
     return;
   }
   const order = {
@@ -75,11 +74,11 @@ form.addEventListener("submit", async (e) => {
   try {
     await sendOrder(order);
   } catch (error) {
-    status.textContent = error.message;
+    showMessage(error.message, "error");
     refreshOptions().catch(() => {});   // the refusal may be because something just ran out
     return;
   }
-  status.textContent = "Hvala! Vaša porudžbina je primljena.";
+  showMessage("Hvala! Vaša porudžbina je primljena.", "ok");
   form.reset();
   refreshOptions().catch(() => {});     // show what is left now (the order may have used the last unit)
 });

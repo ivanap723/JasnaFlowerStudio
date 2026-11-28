@@ -21,6 +21,7 @@ Lists what the studio offers. Currently one service: "Konsultacije o dekoru posl
 Grid reflows to 1 column on narrow screens.
 
 ### Edge Cases
+- Cards on the products, services and workshops pages are the same size: `.product-card` has `min-height: 22rem` and `.grid` rows are equally tall (`grid-auto-rows: 1fr`), both in `css/base.css`. A card with much more text than now would grow taller.
 - Descriptions: keep under ~120 characters so cards stay even.
 - Adding a service: copy the `<section class="card product-card">` and its own page.
 

@@ -8,7 +8,7 @@ Big page title = product name; the size letter is lowercase ("Venčić m"). Then
 1. **Base** (radio, one of): "Izaberite osnovu venčića:"
 2. **Colors** (checkboxes, up to 2): "Izaberite boju detalja na venčiću (maksimalno 2 boje):"
 3. **Buyer details**: "Vaši podaci:" with Ime i prezime, Email, Telefon (all required).
-4. **Pickup or delivery**: "Da li želite lično preuzimanje ili dostavu?" with radios "Lično preuzimanje" / "Dostava". The field "Adresa za dostavu" appears (and is required) only for "Dostava".
+4. **Pickup or delivery**: "Izaberite način preuzimanja:" with radios "Lično preuzimanje" / "Dostava". The field "Adresa za dostavu" appears (and is required) only for "Dostava".
 5. **Date**: "Datum preuzimanja / dostave:" (date input). Earlier than today + 48 h is blocked. Note under it: "Za pripremu narudžbine potrebno je najmanje 48 sati."
 6. `.button-row`: "Nazad na proizvode" (link to `products.html`) and "Pošalji porudžbinu" (submit).
 7. Status message under the buttons, large (`--font-size-highlight`, bold).

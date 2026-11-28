@@ -1,26 +1,36 @@
-## Handoff Spec: Admin area (`pages/admin-orders.html`, `admin-stock.html`, `admin-emails.html`)
+## Handoff Spec: Admin area (`pages/admin-orders.html`, `admin-stock.html`, `admin-emails.html`, `admin-workshop-emails.html`)
 
 ### Overview
 For the shop owner only. Password protected; not linked from the site menu. Open `http://localhost:3000/pages/admin-orders.html`; the browser asks for a login (user `admin`, password = `ADMIN_PASSWORD` in `.env`). Without `ADMIN_PASSWORD` the area stays locked (503). Source: `server/admin.js`, `js/admin-*.js`, `css/admin.css`.
 
 ### Layout
-Page title, then a navigation row of three buttons (Porudžbine, Zalihe, E-Mailovi; the current one is darker), then the page content. Lists and cards use the menu font (`--font-menu`) at normal size for readability.
+All four admin pages use the full width of the page (not limited to the normal content width), also the e-mail rows and the stock rows. Page title, then a centered navigation row of six buttons (Porudžbine, Radionice, Zalihe, E-mailovi porudžbina, E-mailovi radionica, E-mailovi upita; the current one is darker), then the page content. Lists and cards use the menu font (`--font-menu`) at normal size for readability.
 
 ### Page: Porudžbine
-- Filter "Prikaži:" by status (Sve, Na čekanju, Spremne, Završene, Otkazane).
-- One card per order, newest first: number, product, status tag, colors, base, buyer (clickable e-mail and phone), pickup/delivery with address, wanted date, time placed (Serbian time).
-- Buttons per status: Na čekanju -> "Označi kao spremnu", "Otkaži"; Spremna -> "Označi kao završenu", "Otkaži"; Završena and Otkazana have none (final).
+- Kanban board across the whole page (the content is not limited to the normal page width). Four lanes, left to right: Poručeno, Spremna, Dostavljena, Otkazana, each with its number of orders and its own tint (amber, green, blue, rose). Cards are see-through tints of their status color (amber, green, blue, red) with a thin matching border and light text, so a card changes color when it moves to another lane. Desktop (1100px and wider): 4 lanes side by side, each scrolling on its own; tablet: 2 per row; phone: one under the other.
+- One card per order, newest first inside its lane: number, product, colors, base, buyer (clickable e-mail and phone), pickup/delivery with address, wanted date, time placed (Serbian time).
+- Change a status by dragging the card to another lane (the lane gets a pink outline when the move is allowed) or with the buttons on the card (the only way on touch screens): Poručeno -> "Označi kao spremnu", "Otkaži"; Spremna -> "Označi kao dostavljenu", "Vrati u poručene", "Otkaži"; Dostavljena and Otkazana have none and cannot be dragged (final).
 - "Otkaži" asks for confirmation and gives the order's material back to the stock.
-- Every status change sends the buyer an e-mail (see below). The message under the filter says whether it was sent ("Kupcu je poslat e-mail.") or only recorded in probni režim.
+- Every status change except Spremna -> Poručeno e-mails the buyer (see below). Moving back is treated as a correction and the buyer is not told. The result message pops up big and colored at the top of the screen (green = done, red = could not be done, yellow = warning; it disappears after 10 s on every admin page) and says whether the e-mail was sent ("Kupcu je poslat e-mail."), only recorded in probni režim, or not sent.
+
+### Page: Radionice
+- Kanban board with the same look as the orders board, full width. Three lanes: **Aktivna** (green; free places left), **Popunjena** (amber; all places taken) and **Završena** (blue; you marked it as finished). One card per workshop (from `WORKSHOPS` in `server/workshops.js`).
+- Card: workshop title, ID, "Popunjeno: taken/places" and "Pokušaji kad nije bilo mesta" (people who tried to apply while it was full).
+- A workshop moves to **Popunjena** by itself when the last place is taken, and back to **Aktivna** if it is not full any more. You never move a card into Popunjena yourself.
+- Button "Označi kao završenu" (or drag the card to Završena) on Aktivna and Popunjena cards: the workshop takes no more signups and its public page says it is not available. Button "Vrati u aktivne" (or drag to Aktivna) on a Završena card: the workshop starts again from the beginning, with 0 places taken (a new "round").
+- Status is saved in `workshop_state` (finished flag and round); the lane Aktivna/Popunjena is worked out from the signups of the current round. Signups of earlier rounds stay in the database and the e-mail log, but no longer count (not for places, not for the "already applied" check, not for the "Pokušaji" number).
 
 ### Page: Zalihe
 - Two lists, "Boje detalja" and "Osnove". Each row: name, a number box "Količina", and a switch "Dostupno". Every change saves immediately.
 - An option is shown to buyers only if it is switched on AND the quantity is at least 1. Each order subtracts from the quantity.
 
-### Page: E-Mailovi
-- Log of every e-mail the server sent or tried to send (owner and buyers), newest first. Each row: time, kind, order number, recipient, result tag. Click a row to see the subject, the full text and any error.
+### Pages: E-mailovi porudžbina, E-mailovi radionica and E-mailovi upita
+- Three pages with the same look and the same code (`js/admin-emails.js`, chosen by `<body data-email-scope>`). "E-mailovi porudžbina" shows the e-mails about orders, "E-mailovi radionica" the e-mails about workshop signups, "E-mailovi upita" the messages sent from the contact form (kind "Nova poruka sa kontakt strane (vama)"; the sender's name, e-mail and message are in the text; this page has no order, workshop or type filter, only period, result and e-mail address).
+- Log of every e-mail the server sent or tried to send (owner and buyers / participants), newest first. Each row: time, kind, order number (orders) or workshop id (workshops), recipient, result tag. Click a row to see the subject, the full text and any error.
 - Result tags: "Poslat", "Nije poslat (probni režim)", "Nije poslat (greška)".
-- Filters: period (30 or 90 days), result, order number. Entries older than 90 days are deleted automatically.
+- Filters: period (30 days, 90 days or all), result, type of e-mail (e.g. "Pokušaj prijave, nema mesta (vama)": the number of such e-mails is the number of people who tried when the workshop was full), e-mail address (text box; finds e-mails sent to that address and e-mails to you that mention it, e.g. the buyer's address; part of an address is enough), and either the order number (orders page) or the workshop (workshops page; lists the workshops found in the loaded e-mails). Nothing is deleted automatically: e-mails stay in the log.
+- Under the filters a line "Prikazano e-mailova: N" counts the e-mails that match all filters.
+- The workshop id is stored with each workshop e-mail (`emails.workshop_id`); see the workshop e-mails in `specs/workshops.spec.md`.
 
 ### E-mails (server/email.js)
 | When | To | Subject |
@@ -28,14 +38,14 @@ Page title, then a navigation row of three buttons (Porudžbine, Zalihe, E-Mailo
 | Order placed | Owner (`ORDER_NOTIFY_EMAIL`) | Nova porudžbina: <product> |
 | Order placed | Buyer | Primili smo vašu porudžbinu |
 | Status Spremna | Buyer | Vaša porudžbina je spremna |
-| Status Završena | Buyer | Vaša porudžbina je završena (asks for impressions by reply) |
+| Status Dostavljena | Buyer | Vaša porudžbina je završena (asks for impressions by reply) |
 | Status Otkazana | Buyer | Vaša porudžbina je otkazana |
 
 Buyer e-mails are really sent only when `BUYER_EMAIL_FROM` is set (needs a verified Resend domain); otherwise they only appear in the log as "probni režim".
 
 ### States and Edge Cases
 - A failed e-mail never blocks an order or a status change; it is logged and the admin message warns about it.
-- Not allowed: going back a status, changing a completed or cancelled order (the server refuses).
+- Not allowed: going back from Dostavljena, changing a completed or cancelled order (the server refuses). Spremna -> Poručeno is allowed.
 - Everything buyers typed is escaped before it is shown.
 - The login needs HTTPS when the site is online.
 - Responsive: cards and rows wrap on narrow screens; buttons are at least 44px high.

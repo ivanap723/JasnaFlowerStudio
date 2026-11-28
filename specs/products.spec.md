@@ -27,6 +27,7 @@ Product listing. Also the target of the menu search: `products.html?q=term` filt
 Grid reflows from 4 columns to 1 as width shrinks.
 
 ### Edge Cases
+- Cards on the products, services and workshops pages are the same size: `.product-card` has `min-height: 22rem` and `.grid` rows are equally tall (`grid-auto-rows: 1fr`), both in `css/base.css`. A card with much more text than now would grow taller.
 - **Long names**: wrap, no truncation.
 - **Price format**: euro, whole numbers. Prices live only here; they are not saved with orders.
 - **Adding a product that can be ordered**: also add it to `ORDERABLE_PRODUCTS` in `server/server.js`, or the server refuses its orders.

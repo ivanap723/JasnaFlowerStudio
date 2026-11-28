@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../css/base.css">
   <link rel="stylesheet" href="../css/layout.css">
   <style>
-    .signup-form { display: grid; gap: var(--space-md); max-width: 500px; }
+    .signup-form { display: grid; gap: var(--space-md); max-width: 750px; }
     .signup-form label { display: grid; gap: var(--space-xs); }
     .signup-form input {
       padding: var(--space-sm) var(--space-md);
@@ -26,11 +26,12 @@
     <h2 class="page-title">Napravi svoju novogodišnju ikebanu!</h2>
   </header>
   <main class="container">
-    <p class="muted">Broj mesta: 6 · Lokacija: Zrenjanin · Kotizacija: 25€</p>
+    <p class="text-highlight">Lokacija: Zrenjanin · Kotizacija: 25€</p>
+    <p id="seats" class="note-highlight" role="status" hidden></p>
     <p>Na ovoj radionici naučićeš kako da napraviš svoju novogodišnju ikebanu od nule! Učićemo o samoj strukturi ikebane, o različitim elementima ikebane, kombinaciji boja i tekstura...i što je najvažnije, učićemo da budemo kreativni i da se zabavimo!</p>
     <p>Radionica je namenjena za mali broj ljudi, kako bi atmosfera bila intimnija i opuštenija.</p>
     <p>Sav materijal je obezbeđen.</p>
-    <form id="signup-form" class="signup-form">
+    <form id="signup-form" class="signup-form" data-workshop="novogodisnja-ikebana">
       <label>Ime i prezime <input type="text" name="name" required></label>
       <label>Email <input type="email" name="email" required></label>
       <label>Telefon <input type="tel" name="phone" required></label>
@@ -38,11 +39,13 @@
         <a class="button" href="workshops.html">Nazad na radionice</a>
         <button class="button" type="submit">Prijavi se</button>
       </div>
-      <p id="form-status" role="status" class="muted"></p>
+      <p id="form-status" role="status"></p>
     </form>
   </main>
   <script src="../js/layout.js"></script>
   <script src="../js/glitter.js"></script>
+  <script src="../js/message.js"></script>
+  <script src="../js/validation.js"></script>
   <script src="../js/workshop-signup.js"></script>
 </body>
 </html>

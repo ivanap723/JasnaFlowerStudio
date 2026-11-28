@@ -1,20 +1,26 @@
-// Admin page "Porudžbine": lists orders and changes their status.
-const STATUS_LABELS = { pending: "Na čekanju", ready: "Spremna", completed: "Završena", cancelled: "Otkazana" };
+// Admin page "Porudžbine": a kanban board. Every order is a card in the lane of its status;
+// drag a card to another lane (or use its buttons) to change the status.
+const STATUS_LABELS = { pending: "Poručeno", ready: "Spremna", completed: "Dostavljena", cancelled: "Otkazana" };
+const LANES = ["pending", "ready", "completed", "cancelled"];   // left to right
 
 // Buttons shown for each status: [new status, button text]. Mirrors ALLOWED_STATUS_CHANGES in server/admin.js.
 const STATUS_ACTIONS = {
   pending: [["ready", "Označi kao spremnu"], ["cancelled", "Otkaži"]],
-  ready: [["completed", "Označi kao završenu"], ["cancelled", "Otkaži"]],
+  ready: [["completed", "Označi kao dostavljenu"], ["pending", "Vrati u poručene"], ["cancelled", "Otkaži"]],
   completed: [],
   cancelled: [],
 };
 
-const orderList = document.getElementById("order-list");
-const statusFilter = document.getElementById("status-filter");
-const adminStatus = document.getElementById("admin-status");
+const board = document.getElementById("board");
 
 let orders = [];
 let optionLabels = {};   // "color:roze" -> "Roze"
+let dragged = null;      // the order being dragged right now
+
+// Can an order go from one status to another? (the server checks again)
+function canMove(from, to) {
+  return (STATUS_ACTIONS[from] || []).some(([status]) => status === to);
+}
 
 // 2026-12-05 -> 05.12.2026.
 function formatDate(isoDate) {
@@ -37,21 +43,21 @@ function orderHtml(order) {
     ["Email", `<a href="mailto:${escapeHtml(order.buyer_email)}">${escapeHtml(order.buyer_email)}</a>`],
     ["Telefon", `<a href="tel:${escapeHtml(order.buyer_phone)}">${escapeHtml(order.buyer_phone)}</a>`],
     ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"],
-    order.address ? ["Adresa", escapeHtml(order.address)] : null,
+    order.address ? ["Adresa", `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}" target="_blank" rel="noopener">${escapeHtml(order.address)}</a>`] : null,
     ["Željeni datum", formatDate(order.wanted_date)],
     ["Poručeno", formatPlacedAt(order.created_at)],
   ].filter(Boolean);
 
-  const buttons = (STATUS_ACTIONS[order.status] || [])
+  const actions = STATUS_ACTIONS[order.status] || [];
+  const buttons = actions
     .map(([newStatus, text]) =>
       `<button class="button" type="button" data-id="${order.id}" data-status="${newStatus}">${text}</button>`)
     .join("");
 
+  // Completed and cancelled orders are final, so their cards cannot be dragged.
   return `
-    <article class="card order-card">
-      <h3 class="card-title">#${order.id} ${escapeHtml(order.product)}
-        <span class="order-status order-status-${escapeHtml(order.status)}">${STATUS_LABELS[order.status] || escapeHtml(order.status)}</span>
-      </h3>
+    <article class="card order-card order-card-${order.status}" data-id="${order.id}"${actions.length ? ' draggable="true"' : ""}>
+      <h4 class="card-title">#${order.id} ${escapeHtml(order.product)}</h4>
       <dl class="order-info">
         ${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}
       </dl>
@@ -60,9 +66,14 @@ function orderHtml(order) {
 }
 
 function renderOrders() {
-  const wanted = statusFilter.value;
-  const shown = orders.filter((order) => !wanted || order.status === wanted);
-  orderList.innerHTML = shown.length ? shown.map(orderHtml).join("") : '<p class="muted">Nema porudžbina.</p>';
+  board.innerHTML = LANES.map((status) => {
+    const inLane = orders.filter((order) => order.status === status);
+    return `
+      <section class="lane lane-${status}" data-status="${status}" aria-label="${STATUS_LABELS[status]}">
+        <h3 class="lane-title">${STATUS_LABELS[status]} <span class="lane-count">${inLane.length}</span></h3>
+        <div class="lane-cards">${inLane.map(orderHtml).join("") || '<p class="muted">Nema porudžbina.</p>'}</div>
+      </section>`;
+  }).join("");
 }
 
 async function loadOrders() {
@@ -73,28 +84,61 @@ async function loadOrders() {
   renderOrders();
 }
 
-statusFilter.addEventListener("change", renderOrders);
-
-// One listener for every status button in the list.
-orderList.addEventListener("click", async (e) => {
-  const button = e.target.closest("button[data-status]");
-  if (!button) return;
-  const newStatus = button.dataset.status;
+// Saves a new status, then redraws the board with what the server has now.
+async function changeStatus(id, newStatus) {
   if (newStatus === "cancelled" && !confirm("Otkazati porudžbinu? Materijal se vraća na stanje.")) return;
 
-  adminStatus.textContent = "Čuvanje…";
+  showAdminMessage("Čuvanje…", "info");
   try {
-    const result = await adminRequest(`/api/admin/orders/${button.dataset.id}/status`, "PUT", { status: newStatus });
+    const result = await adminRequest(`/api/admin/orders/${id}/status`, "PUT", { status: newStatus });
     const emailNotes = {
       sent: " Kupcu je poslat e-mail.",
-      mock: " E-mail kupcu nije poslat (probni režim, pogledajte stranicu E-Mailovi).",
+      mock: " E-mail kupcu nije poslat (probni režim, pogledajte stranicu E-mailovi porudžbina).",
       failed: " Pažnja: e-mail kupcu nije poslat.",
+      none: " Kupac nije obavešten (vraćeno u poručene).",
     };
-    adminStatus.textContent = "Sačuvano." + (emailNotes[result.email] || "");
+    showAdminMessage("Sačuvano." + (emailNotes[result.email] || ""), result.email === "failed" ? "warning" : "ok");
   } catch (error) {
-    adminStatus.textContent = error.message;
+    showAdminMessage(error.message, "error");
   }
   loadOrders().catch(() => {});   // always show what the server has now
+}
+
+// Buttons on the cards (one listener for the whole board; also the way to move cards on a touch screen).
+board.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-status]");
+  if (button) changeStatus(button.dataset.id, button.dataset.status);
 });
 
-loadOrders().catch(() => { adminStatus.textContent = "Nije moguće učitati porudžbine."; });
+// Dragging a card to another lane.
+board.addEventListener("dragstart", (e) => {
+  const card = e.target.closest(".order-card");
+  if (!card) return;
+  dragged = orders.find((order) => order.id === Number(card.dataset.id));
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", card.dataset.id);   // Firefox needs some data to start a drag
+});
+board.addEventListener("dragover", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  e.preventDefault();   // tells the browser this lane accepts the card
+  lane.classList.add("lane-drop");
+});
+board.addEventListener("dragleave", (e) => {
+  const lane = e.target.closest(".lane");
+  if (lane && !lane.contains(e.relatedTarget)) lane.classList.remove("lane-drop");
+});
+board.addEventListener("drop", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  e.preventDefault();
+  const order = dragged;
+  dragged = null;
+  changeStatus(order.id, lane.dataset.status);
+});
+board.addEventListener("dragend", () => {
+  dragged = null;
+  board.querySelectorAll(".lane-drop").forEach((lane) => lane.classList.remove("lane-drop"));
+});
+
+loadOrders().catch(() => { showAdminMessage("Nije moguće učitati porudžbine.", "error"); });

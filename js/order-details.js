@@ -58,7 +58,7 @@ async function sendOrder(order) {
     </fieldset>
 
     <fieldset class="order-question">
-      <legend>Da li želite lično preuzimanje ili dostavu?</legend>
+      <legend>Izaberite način preuzimanja:</legend>
       <div class="order-fields">
         <label class="choice"><input type="radio" name="delivery" value="preuzimanje" required> Lično preuzimanje</label>
         <label class="choice"><input type="radio" name="delivery" value="dostava"> Dostava</label>
@@ -70,7 +70,7 @@ async function sendOrder(order) {
       <legend>Datum preuzimanja / dostave:</legend>
       <div class="order-fields">
         <label><input type="date" name="wanted_date" min="${minDate}" required></label>
-        <p class="muted">Za pripremu narudžbine potrebno je najmanje 48 sati.</p>
+        <p class="note-highlight">Za pripremu narudžbine potrebno je najmanje 48 sati.</p>
       </div>
     </fieldset>`;
   form.querySelector(".button-row").before(details);
@@ -87,6 +87,10 @@ async function sendOrder(order) {
   }
   form.addEventListener("change", (e) => { if (e.target.name === "delivery") updateAddress(); });
   form.addEventListener("reset", () => setTimeout(updateAddress));
+  setupAddressLookup(addressField);   // "Pronađi adresu" button and matches (js/address-lookup.js)
+
+  // Name and phone checks (js/validation.js, same rules as the server).
+  setupContactChecks(form.elements.buyer_name, form.elements.buyer_phone);
 
   // Safety net for browsers that do not enforce the date minimum themselves.
   form.addEventListener("submit", (e) => {
@@ -94,8 +98,7 @@ async function sendOrder(order) {
     if (dateInput.value && dateInput.value < minDate) {
       e.preventDefault();
       e.stopImmediatePropagation();   // keeps the page script from showing "thank you"
-      document.getElementById("form-status").textContent =
-        "Izaberite datum koji je najmanje 48 sati od danas.";
+      showMessage("Izaberite datum koji je najmanje 48 sati od danas.", "error");
     }
   });
 })();

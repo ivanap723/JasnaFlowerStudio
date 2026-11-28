@@ -1,13 +1,12 @@
 // Sends emails through Resend (https://resend.com) and keeps a log of every email in the database
 // (table "emails", shown in the admin page "Emailovi").
 // Settings come from the .env file: RESEND_API_KEY, ORDER_NOTIFY_EMAIL and (later) BUYER_EMAIL_FROM.
+const fs = require("fs");
+const path = require("path");
 const db = require("./db");
 
 // While you have no verified domain, Resend only allows this test sender, and only to your own address.
 const FROM = "Jasna Flower Studio <onboarding@resend.dev>";
-
-// Log entries older than this are deleted automatically.
-const LOG_RETENTION_DAYS = 90;
 
 // Text typed by buyers must never be put into HTML as it is, or it could inject its own HTML.
 function escapeHtml(text) {
@@ -33,29 +32,41 @@ function formatDate(isoDate) {
 
 // ---- Email log ----
 
-// Saves one line in the email log. kind: 'owner_new_order', 'pending', 'ready', 'completed' or 'cancelled'.
+// Saves one line in the email log. kind: 'owner_new_order', 'pending', 'ready', 'completed' or 'cancelled'
+// (orders: give orderId), a workshop kind (see server/workshop-email.js: give workshopId), or
+// 'owner_contact_message' (a message from the contact form).
 // result: 'sent' (handed to Resend), 'mock' (pretend mode, nothing sent) or 'failed'.
 // A problem with the log must never stop an order, so errors here are only printed.
-function logEmail({ orderId, kind, recipient, subject, body, result, error = null }) {
+function logEmail({ orderId = null, workshopId = null, kind, recipient, subject, body, result, error = null }) {
   try {
     db.prepare(
-      "INSERT INTO emails (order_id, kind, recipient, subject, body, result, error) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).run(orderId, kind, recipient, subject, body, result, error);
+      "INSERT INTO emails (order_id, workshop_id, kind, recipient, subject, body, result, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run(orderId, workshopId, kind, recipient, subject, body, result, error);
   } catch (err) {
     console.error(`Could not write the email log: ${err.message}`);
   }
 }
 
-// Deletes log entries older than LOG_RETENTION_DAYS.
-function pruneEmailLog() {
-  try {
-    db.prepare("DELETE FROM emails WHERE created_at < datetime('now', ?)").run(`-${LOG_RETENTION_DAYS} days`);
-  } catch (err) {
-    console.error(`Could not clean the email log: ${err.message}`);
-  }
+// ---- Shared e-mail look: dark green header with the logo, then the message ----
+// The logo travels inside the email (an inline attachment shown as "cid:logo"), so it needs no website address.
+const LOGO_ATTACHMENT = {
+  filename: "logo.png",
+  content: fs.readFileSync(path.join(__dirname, "..", "images", "logo.png")).toString("base64"),
+  content_type: "image/png",
+  content_id: "logo",
+};
+
+// Wraps the message HTML in the shared layout: green background (same as the website), white text.
+// Tables and inline styles are used because email apps ignore most CSS.
+function emailLayout(bodyHtml) {
+  const green = "#0f2a1d";   // --color-bg in css/tokens.css
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${green}" style="background:${green};">
+  <tr><td align="center" style="padding:24px 16px;">
+    <img src="cid:logo" alt="Jasna Flower Studio" width="120" style="display:block;border:0;height:auto;margin:0 auto 16px;">
+    <div style="max-width:600px;text-align:left;font-family:Georgia,serif;font-size:16px;line-height:1.5;color:#ffffff;">${bodyHtml}</div>
+  </td></tr>
+</table>`;
 }
-pruneEmailLog();                                               // when the server starts...
-setInterval(pruneEmailLog, 24 * 60 * 60 * 1000).unref();       // ...and once a day while it runs
 
 // Hands one email to Resend. Throws when Resend refuses it.
 async function postToResend(message) {
@@ -67,9 +78,39 @@ async function postToResend(message) {
   if (!response.ok) throw new Error(`Resend refused the email (${response.status}): ${await response.text()}`);
 }
 
+// ---- Email to the shop owner: a message from the contact form ----
+
+// Sends the visitor's message to ORDER_NOTIFY_EMAIL and logs it (page "E-mailovi upita" in the admin).
+// Throws when it cannot be sent (also logged). "Reply" in your mail app writes to the visitor.
+async function sendContactEmail({ name, email, message }) {
+  const to = process.env.ORDER_NOTIFY_EMAIL;
+
+  const text = `Ime i prezime: ${name}\nEmail: ${email}\n\n${message}`;
+  const html = emailLayout(
+    '<h2 style="color:#ffffff;margin:0 0 12px;">Nova poruka sa sajta</h2>' +
+    `<p><strong>Ime i prezime:</strong> ${escapeHtml(name)}<br><strong>Email:</strong> ${escapeHtml(email)}</p>` +
+    `<p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`
+  );
+  const subject = `Nova poruka sa sajta: ${name}`;
+  const entry = { kind: "owner_contact_message", recipient: to || "(nije podešeno u .env)", subject, body: text };
+  try {
+    if (!process.env.RESEND_API_KEY || !to) throw new Error("RESEND_API_KEY or ORDER_NOTIFY_EMAIL is missing in .env");
+    await postToResend({ from: FROM, to: [to], reply_to: email, subject, text, html, attachments: [LOGO_ATTACHMENT] });
+  } catch (err) {
+    logEmail({ ...entry, result: "failed", error: err.message });
+    throw err;
+  }
+  logEmail({ ...entry, result: "sent" });
+}
+
 // ---- Email to the shop owner: a new order arrived ----
 
-// The lines of the email as [label, value] pairs, so the text and HTML versions stay identical.
+// Link that opens the delivery address in Google Maps (a plain link, no Google account or key needed).
+function mapsLink(order) {
+  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: order.address })}`;
+}
+
+// The lines of the email as [label, value, isLink] entries, so the text and HTML versions stay identical.
 function orderLines(order, id) {
   const lines = [
     ["Porudžbina br.", `#${id}`],
@@ -83,7 +124,10 @@ function orderLines(order, id) {
     ["Telefon", order.buyer_phone],
     ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"]
   );
-  if (order.address) lines.push(["Adresa za dostavu", order.address]);
+  if (order.address) {
+    lines.push(["Adresa za dostavu", order.address]);
+    lines.push(["Google Maps", mapsLink(order), true]);   // true = shown as a clickable link
+  }
   lines.push(["Željeni datum", formatDate(order.wanted_date)]);
   return lines;
 }
@@ -92,10 +136,14 @@ function orderLines(order, id) {
 async function sendOrderEmail(order, id) {
   const lines = orderLines(order, id);
   const text = lines.map(([label, value]) => `${label}: ${value}`).join("\n");
-  const html =
-    "<h2>Nova porudžbina</h2><table cellpadding=\"4\">" +
-    lines.map(([label, value]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${escapeHtml(value)}</td></tr>`).join("") +
-    "</table>";
+  const html = emailLayout(
+    "<h2 style=\"color:#ffffff;margin:0 0 12px;\">Nova porudžbina</h2><table cellpadding=\"4\" style=\"color:#ffffff;\">" +
+    lines.map(([label, value, isLink]) => {
+      const cell = isLink ? `<a href="${escapeHtml(value)}" style="color:#e8b4b8;">Otvori u Google Maps</a>` : escapeHtml(value);
+      return `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${cell}</td></tr>`;
+    }).join("") +
+    "</table>"
+  );
   const subject = `Nova porudžbina: ${order.product}`;
 
   const to = process.env.ORDER_NOTIFY_EMAIL;
@@ -109,6 +157,7 @@ async function sendOrderEmail(order, id) {
       subject,
       text,
       html,
+      attachments: [LOGO_ATTACHMENT],
     });
   } catch (err) {
     logEmail({ ...entry, result: "failed", error: err.message });
@@ -187,7 +236,7 @@ async function sendOrderStatusEmail(order, status) {
     "Jasna Flower Studio",
   ];
   const text = lines.join("\n");
-  const html = lines.map((line) => (line ? `<p>${escapeHtml(line)}</p>` : "")).join("");
+  const html = emailLayout(lines.map((line) => (line ? `<p>${escapeHtml(line)}</p>` : "")).join(""));
   const entry = { orderId: order.id, kind: status, recipient: order.buyer_email, subject: message.subject, body: text };
 
   const from = process.env.BUYER_EMAIL_FROM;
@@ -204,6 +253,7 @@ async function sendOrderStatusEmail(order, status) {
       subject: message.subject,
       text,
       html,
+      attachments: [LOGO_ATTACHMENT],
     });
   } catch (err) {
     logEmail({ ...entry, result: "failed", error: err.message });
@@ -213,4 +263,8 @@ async function sendOrderStatusEmail(order, status) {
   return "sent";
 }
 
-module.exports = { sendOrderEmail, sendOrderStatusEmail, escapeHtml };
+module.exports = {
+  sendOrderEmail, sendOrderStatusEmail, sendContactEmail,
+  // shared with server/workshop-email.js
+  logEmail, postToResend, emailLayout, LOGO_ATTACHMENT, escapeHtml, FROM,
+};

@@ -1,6 +1,5 @@
 // Admin page "Zalihe": set the quantity of each color/base and switch it on or off.
 // Every change is saved right away.
-const stockStatus = document.getElementById("admin-status");
 
 function renderStock(options) {
   for (const category of ["color", "base"]) {
@@ -33,14 +32,14 @@ document.addEventListener("change", async (e) => {
   if (!input.dataset.field) return;
 
   const body = input.dataset.field === "quantity" ? { quantity: Number(input.value) } : { available: input.checked };
-  stockStatus.textContent = "Čuvanje…";
+  showAdminMessage("Čuvanje…", "info");
   try {
     await adminRequest(`/api/admin/options/${input.dataset.category}/${input.dataset.value}`, "PUT", body);
-    stockStatus.textContent = "Sačuvano.";
+    showAdminMessage("Sačuvano.", "ok");
   } catch (error) {
-    stockStatus.textContent = error.message;
+    showAdminMessage(error.message, "error");
   }
   loadStock().catch(() => {});   // show what the server really has (also undoes a rejected value)
 });
 
-loadStock().catch(() => { stockStatus.textContent = "Nije moguće učitati zalihe."; });
+loadStock().catch(() => { showAdminMessage("Nije moguće učitati zalihe.", "error"); });

@@ -1,0 +1,112 @@
+// Admin page "Radionice": a kanban board of the workshops.
+// Aktivna: free places left. Popunjena: all places taken (the workshop moves here by itself).
+// Završena: you marked it as finished (no more signups). Drag a card to Završena (or back to Aktivna, which
+// starts again with 0 places taken), or use its button.
+const LANE_LABELS = { active: "Aktivna", full: "Popunjena", finished: "Završena" };
+const LANES = ["active", "full", "finished"];   // left to right
+
+// Buttons per lane: [new status, button text]. Mirrors the status change rules in server/admin.js.
+const WORKSHOP_ACTIONS = {
+  active: [["finished", "Označi kao završenu"]],
+  full: [["finished", "Označi kao završenu"]],
+  finished: [["active", "Vrati u aktivne"]],
+};
+
+const board = document.getElementById("board");
+
+let workshops = [];
+let dragged = null;   // the workshop being dragged right now
+
+// Can a card go from one lane to another? Popunjena is automatic, so nothing is dragged into it.
+function canMove(from, to) {
+  return (WORKSHOP_ACTIONS[from] || []).some(([status]) => status === to);
+}
+
+function workshopHtml(workshop) {
+  const rows = [
+    ["ID", escapeHtml(workshop.id)],
+    ["Popunjeno", `${workshop.taken}/${workshop.places}`],
+    ["Pokušaji kad nije bilo mesta", String(workshop.full_tries)],
+  ];
+  const buttons = WORKSHOP_ACTIONS[workshop.status]
+    .map(([newStatus, text]) =>
+      `<button class="button" type="button" data-id="${escapeHtml(workshop.id)}" data-status="${newStatus}">${text}</button>`)
+    .join("");
+
+  return `
+    <article class="card order-card workshop-card-${workshop.status}" data-id="${escapeHtml(workshop.id)}" draggable="true">
+      <h4 class="card-title">${escapeHtml(workshop.title)}</h4>
+      <dl class="order-info">
+        ${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}
+      </dl>
+      <div class="button-row">${buttons}</div>
+    </article>`;
+}
+
+function renderWorkshops() {
+  board.innerHTML = LANES.map((status) => {
+    const inLane = workshops.filter((workshop) => workshop.status === status);
+    return `
+      <section class="lane lane-${status}" data-status="${status}" aria-label="${LANE_LABELS[status]}">
+        <h3 class="lane-title">${LANE_LABELS[status]} <span class="lane-count">${inLane.length}</span></h3>
+        <div class="lane-cards">${inLane.map(workshopHtml).join("") || '<p class="muted">Nema radionica.</p>'}</div>
+      </section>`;
+  }).join("");
+}
+
+async function loadWorkshops() {
+  workshops = await adminRequest("/api/admin/workshops");
+  renderWorkshops();
+}
+
+// Saves the new status ("finished" or "active"), then redraws the board with what the server has now.
+async function changeStatus(id, newStatus) {
+  showAdminMessage("Čuvanje…", "info");
+  try {
+    await adminRequest(`/api/admin/workshops/${encodeURIComponent(id)}/status`, "PUT", { status: newStatus });
+    showAdminMessage(
+      newStatus === "active" ? "Sačuvano. Radionica je ponovo otvorena, mesta se broje ispočetka." : "Sačuvano. Prijave za radionicu su zatvorene.",
+      "ok");
+  } catch (error) {
+    showAdminMessage(error.message, "error");
+  }
+  loadWorkshops().catch(() => {});
+}
+
+board.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-status]");
+  if (button) changeStatus(button.dataset.id, button.dataset.status);
+});
+
+// Dragging a card to another lane.
+board.addEventListener("dragstart", (e) => {
+  const card = e.target.closest(".order-card");
+  if (!card) return;
+  dragged = workshops.find((workshop) => workshop.id === card.dataset.id);
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", card.dataset.id);   // Firefox needs some data to start a drag
+});
+board.addEventListener("dragover", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  e.preventDefault();   // tells the browser this lane accepts the card
+  lane.classList.add("lane-drop");
+});
+board.addEventListener("dragleave", (e) => {
+  const lane = e.target.closest(".lane");
+  if (lane && !lane.contains(e.relatedTarget)) lane.classList.remove("lane-drop");
+});
+board.addEventListener("drop", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  e.preventDefault();
+  const workshop = dragged;
+  dragged = null;
+  changeStatus(workshop.id, lane.dataset.status);
+});
+board.addEventListener("dragend", () => {
+  dragged = null;
+  board.querySelectorAll(".lane-drop").forEach((lane) => lane.classList.remove("lane-drop"));
+});
+
+loadWorkshops().catch(() => { showAdminMessage("Nije moguće učitati radionice.", "error"); });

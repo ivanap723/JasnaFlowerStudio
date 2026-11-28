@@ -32,19 +32,53 @@ db.exec(`
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP  -- when the order was placed (UTC)
   );
 
-  -- Log of every email the server sent (or pretended to send). Old rows are deleted after 90 days.
+  -- Log of every email the server sent (or pretended to send). Nothing is deleted automatically.
   CREATE TABLE IF NOT EXISTS emails (
     id          INTEGER PRIMARY KEY,
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- UTC
-    order_id    INTEGER,                                  -- which order it was about
-    kind        TEXT NOT NULL,   -- 'owner_new_order', 'pending', 'ready', 'completed' or 'cancelled'
+    order_id    INTEGER,                                  -- which order it was about (orders only)
+    workshop_id TEXT,                                     -- which workshop it was about (workshops only)
+    kind        TEXT NOT NULL,   -- order e-mails: 'owner_new_order', 'pending', 'ready', 'completed', 'cancelled';
+                                 -- workshop e-mails: 'owner_workshop_signup', 'owner_workshop_full', 'workshop_accepted', 'workshop_full';
+                                 -- contact form: 'owner_contact_message'
     recipient   TEXT NOT NULL,
     subject     TEXT NOT NULL,
     body        TEXT NOT NULL,   -- the full text of the email
     result      TEXT NOT NULL,   -- 'sent', 'mock' (pretend mode, not sent) or 'failed'
     error       TEXT             -- why it failed
   );
+
+  -- Which workshops you marked as finished (Završena). Active / full is worked out from the signups.
+  CREATE TABLE IF NOT EXISTS workshop_state (
+    workshop_id TEXT PRIMARY KEY,
+    finished    INTEGER NOT NULL DEFAULT 0,  -- 1 = finished
+    round       INTEGER NOT NULL DEFAULT 1   -- goes up by 1 each time you reopen it: places start from 0 again
+  );
+
+  -- Everyone who applied for a workshop, also when it was already full (to see the interest).
+  CREATE TABLE IF NOT EXISTS workshop_signups (
+    id          INTEGER PRIMARY KEY,
+    workshop_id TEXT NOT NULL,        -- id of the workshop, see WORKSHOPS in server/workshops.js
+    name        TEXT NOT NULL,
+    email       TEXT NOT NULL,
+    phone       TEXT NOT NULL,
+    status      TEXT NOT NULL,        -- 'accepted' (took a place) or 'full' (no places were left)
+    round       INTEGER NOT NULL DEFAULT 1,   -- the workshop's round when the person applied; only the current round counts
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP   -- UTC
+  );
 `);
+
+// Databases created before "rounds" existed: add the column (everything so far is round 1).
+for (const table of ["workshop_state", "workshop_signups"]) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((column) => column.name === "round")) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN round INTEGER NOT NULL DEFAULT 1`);
+  }
+}
+
+// A database created before workshop e-mails existed: add the column that tells which workshop an e-mail was about.
+if (!db.prepare("PRAGMA table_info(emails)").all().some((column) => column.name === "workshop_id")) {
+  db.exec("ALTER TABLE emails ADD COLUMN workshop_id TEXT");
+}
 
 // A database created before "quantity" existed: add the column (existing rows get the default of 10).
 const optionColumns = db.prepare("PRAGMA table_info(options)").all();

@@ -3,6 +3,7 @@ const express = require("express");
 const path = require("path");
 const db = require("./db");
 const { sendOrderEmail, sendOrderStatusEmail } = require("./email");
+const { cleanText, validateContact } = require("./validation");
 
 const app = express();
 const PORT = 3000;
@@ -38,8 +39,6 @@ class OutOfStockError extends Error {}
 // Checks the data sent by the order form. Returns { error } or { order } (cleaned data).
 // Never trust the browser: anyone can send anything to this address.
 function validateOrder(body) {
-  const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
-
   const product = ORDERABLE_PRODUCTS[body.product];
   if (!product) return { error: "Nepoznat proizvod." };
 
@@ -55,16 +54,13 @@ function validateOrder(body) {
     base = body.base;
   }
 
-  const buyer_name = text(body.buyer_name, 100);
-  const buyer_email = text(body.buyer_email, 200);
-  const buyer_phone = text(body.buyer_phone, 30);
-  if (!buyer_name) return { error: "Upišite ime i prezime." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyer_email)) return { error: "Upišite ispravan email." };
-  if (!/^[0-9+()\/\-\s]{6,30}$/.test(buyer_phone)) return { error: "Upišite ispravan broj telefona." };
+  const buyer = validateContact(body.buyer_name, body.buyer_email, body.buyer_phone);
+  if (buyer.error) return { error: buyer.error };
+  const { name: buyer_name, email: buyer_email, phone: buyer_phone } = buyer;
 
   const delivery = body.delivery;
   if (delivery !== "preuzimanje" && delivery !== "dostava") return { error: "Izaberite preuzimanje ili dostavu." };
-  const address = delivery === "dostava" ? text(body.address, 200) : null;
+  const address = delivery === "dostava" ? cleanText(body.address, 200) : null;
   if (delivery === "dostava" && !address) return { error: "Upišite adresu za dostavu." };
 
   const wanted_date = body.wanted_date;
@@ -132,6 +128,12 @@ app.get("/api/options", (req, res) => {
     available: r.available === 1 && r.quantity >= UNITS_PER_ORDER,
   })));
 });
+
+// Workshop signups.
+app.use(require("./workshops").router);
+
+// Contact form messages (sent to you by e-mail).
+app.use(require("./contact").router);
 
 // Admin pages and routes (login required). Must come before the static files below.
 app.use(require("./admin")({ unitsPerOrder: UNITS_PER_ORDER }));

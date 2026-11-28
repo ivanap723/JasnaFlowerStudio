@@ -61,6 +61,7 @@ a { color: var(--color-accent); }
   display: grid;
   gap: var(--space-md);
   grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  grid-auto-rows: 1fr;              /* cards in one grid are equally tall, even when their text is longer */
 }
 
 /* 3D button: gradient face + solid "edge" shadow underneath. */
@@ -121,6 +122,7 @@ a { color: var(--color-accent); }
 .product-card {
   display: flex;
   flex-direction: column;
+  min-height: 22rem;                /* products, services and workshops cards are the same size */
 }
 .product-card .button {
   margin-top: auto;
@@ -141,3 +143,50 @@ a { color: var(--color-accent); }
 }
 
 .muted { color: var(--color-text-muted); }
+
+/* Message pop-up (showMessage in js/message.js): big, colored, fixed at the top so it is always seen. */
+.message {
+  position: fixed;
+  top: var(--space-md);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(92vw, 640px);
+  margin: 0;
+  padding: var(--space-md) var(--space-lg);
+  border: 2px solid;
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-family: var(--font-body);          /* same elegant serif as the normal text */
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  text-align: center;
+  color: #fff;
+  animation: message-pop 0.3s ease-out;
+}
+.message-ok { background: #1f6b43; border-color: #9fd9a8; }
+.message-error { background: #8a2f2f; border-color: #e59a9a; }
+.message-warning { background: #7a6420; border-color: #f0d58a; }
+.message-info { background: var(--color-surface); border-color: var(--color-border); }
+@keyframes message-pop {
+  from { opacity: 0; transform: translateX(-50%) scale(0.9); }
+  to { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .message { animation: none; } }
+
+/* A short important line, a little highlighted (e.g. the 48 hour rule, free workshop places). Not a pop-up. */
+.note-highlight {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  background: rgba(232, 180, 184, 0.12);            /* faint tint of --color-accent */
+  border-left: 3px solid var(--color-accent);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+/* Strong version of the note: solid pink with dark text (e.g. "Popunjeno: 6/6. Sva mesta su popunjena."). */
+.note-highlight-strong {
+  background: var(--color-accent);
+  border-left-color: var(--color-accent);
+  color: var(--color-bg);
+}

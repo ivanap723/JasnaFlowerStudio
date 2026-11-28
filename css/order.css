@@ -22,7 +22,7 @@
 
 /* Buyer details, pickup/delivery and date (added by js/order-details.js). */
 .order-details { display: grid; gap: var(--space-lg); }
-.order-fields { display: grid; gap: var(--space-md); max-width: 500px; }
+.order-fields { display: grid; gap: var(--space-md); max-width: 750px; }
 .order-fields label { display: grid; gap: var(--space-xs); }
 .order-fields label[hidden] { display: none; }
 .order-fields .choice { display: flex; align-items: center; gap: var(--space-sm); cursor: pointer; }
@@ -37,6 +37,20 @@
   color-scheme: dark;               /* dark date picker popup */
 }
 .order-fields p { margin: 0; }
+
+/* Address search (js/address-lookup.js): the matches under the "Pronađi adresu" button. */
+.address-results { display: grid; gap: var(--space-xs); }
+.address-choice {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.address-choice:hover, .address-choice:focus-visible { border-color: var(--color-accent); }
 
 .option-grid {
   display: grid;

@@ -56,3 +56,6 @@ Every page shows the site title, then a full-width menu bar, then page content. 
 - Focus order: menu links, search input, Search button, page content.
 - `<nav aria-label="Main">`; search form has `role="search"`; input has `aria-label`.
 - Cream on dark green gives high contrast; accent pink on dark green also passes AA for normal text.
+
+### Messages
+Results of forms (thank-you, errors) appear as a big pop-up at the top of the screen via `showMessage` in `js/message.js` (styles `.message` in `css/base.css`): green = done, red = could not be done, yellow = warning. It disappears after 10 s and pops in with a short animation unless the visitor prefers reduced motion. The same pop-up is used on the admin pages.

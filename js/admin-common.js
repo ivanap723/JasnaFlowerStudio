@@ -23,13 +23,21 @@ async function adminRequest(url, method = "GET", body) {
   return data;
 }
 
+// Admin pages show their messages in <p id="admin-status"> (showMessage is in js/message.js).
+function showAdminMessage(text, kind) {
+  showMessage(text, kind, "admin-status");
+}
+
 // Draws the two links at the top of every admin page and marks the current one.
 function renderAdminNav() {
   const here = location.pathname.split("/").pop();
   document.getElementById("admin-nav").innerHTML = [
     ["admin-orders.html", "Porudžbine"],
+    ["admin-workshops.html", "Radionice"],
     ["admin-stock.html", "Zalihe"],
-    ["admin-emails.html", "E-Mailovi"],
+    ["admin-emails.html", "E-mailovi porudžbina"],
+    ["admin-workshop-emails.html", "E-mailovi radionica"],
+    ["admin-inquiry-emails.html", "E-mailovi upita"],
   ]
     .map(([href, label]) => `<a class="button" href="${href}"${href === here ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");

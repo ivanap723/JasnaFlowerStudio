@@ -15,24 +15,16 @@
   <header class="page-header">
     <h2 class="page-title">Porudžbine</h2>
   </header>
-  <main class="container">
+  <main class="container container-wide">
     <nav id="admin-nav" class="button-row" aria-label="Admin"></nav>
 
-    <label class="admin-filter">Prikaži:
-      <select id="status-filter">
-        <option value="">Sve porudžbine</option>
-        <option value="pending">Na čekanju</option>
-        <option value="ready">Spremne</option>
-        <option value="completed">Završene</option>
-        <option value="cancelled">Otkazane</option>
-      </select>
-    </label>
-
-    <p id="admin-status" role="status" class="muted"></p>
-    <div id="order-list" class="admin-list"></div>
+    <p id="admin-status" role="status"></p>
+    <p class="muted board-hint">Prevucite karticu u drugu kolonu ili koristite dugmad na kartici.</p>
+    <div id="board" class="board"></div>
   </main>
   <script src="../js/layout.js"></script>
   <script src="../js/glitter.js"></script>
+  <script src="../js/message.js"></script>
   <script src="../js/admin-common.js"></script>
   <script src="../js/admin-orders.js"></script>
 </body>
