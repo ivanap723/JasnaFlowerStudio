@@ -12,7 +12,7 @@ Big faded page title "Radionice", then a `.grid` with one `.card.product-card`: 
 ### Components
 | Component | Notes |
 |-----------|-------|
-| Workshop card | Title, places, location, fee, link to `workshop-signup.html` |
+| Workshop card | Title and places (loaded from `GET /api/workshops/<id>` by `js/workshops.js`), location, fee, link to `workshop-signup.html` |
 
 ### Responsive Behavior
 Grid reflows to 1 column on narrow screens.
@@ -26,7 +26,7 @@ Grid reflows to 1 column on narrow screens.
 ## Handoff Spec: Workshop signup (`pages/workshop-signup.html`)
 
 ### Overview
-Description of the workshop and a signup form. The signup is sent to the server (`POST /api/workshops/<id>/signups`), which counts the places, saves the signup and sends e-mails. The workshop id (`novogodisnja-ikebana`) is the form's `data-workshop`; the title and number of places are in `WORKSHOPS` in `server/workshops.js` (keep them equal to what `workshops.html` says). The signup page loads the places taken from `GET /api/workshops/<id>` on load and again after every signup attempt (like the order forms reload their options).
+Description of the workshop and a signup form. The signup is sent to the server (`POST /api/workshops/<id>/signups`), which counts the places, saves the signup and sends e-mails. The workshop id (`novogodisnja-ikebana`) is the form's `data-workshop`; the title and number of places are only in `WORKSHOPS` in `server/workshops.js` (the page loads them). The signup page loads the places taken from `GET /api/workshops/<id>` on load and again after every signup attempt (like the order forms reload their options).
 
 ### Layout
 Page title (cursive, normal size) = workshop name. Large bold line (`.text-highlight`) "Lokacija: Zrenjanin · Kotizacija: 25€", a highlighted line (`.note-highlight`) "Popunjeno: 2/6" (taken places / total; when full it reads "Popunjeno: 6/6. Sva mesta su popunjena." and turns solid pink with dark text, `.note-highlight-strong`), three description paragraphs ("Sav materijal je obezbeđen." is the last), then the form (max width 750px, same as the order forms).

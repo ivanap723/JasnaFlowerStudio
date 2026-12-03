@@ -1,6 +1,7 @@
 // E-mails about workshop signups: one to the owner (so you can track who applied and how much interest
 // there is) and one to the person who applied. Every e-mail is logged with the workshop id.
 // Buyer e-mails are only pretended ("mock") until BUYER_EMAIL_FROM is set, same as for orders (see server/email.js).
+const { STUDIO_NAME, EMAIL_TEXT_COLOR } = require("./config");
 const { logEmail, postToResend, emailLayout, LOGO_ATTACHMENT, escapeHtml, FROM } = require("./email");
 
 // outcome: "accepted" (there was a free place) or "full" (no places left; the person is told so).
@@ -27,7 +28,7 @@ async function sendToOwner({ workshopId, workshop, person, outcome, taken }) {
   const text = lines.map(([label, value]) => `${label}: ${value}`).join("\n");
   const heading = accepted ? "Nova prijava na radionicu" : "Pokušaj prijave: nema slobodnih mesta";
   const html = emailLayout(
-    `<h2 style="color:#ffffff;margin:0 0 12px;">${heading}</h2><table cellpadding="4" style="color:#ffffff;">` +
+    `<h2 style="color:${EMAIL_TEXT_COLOR};margin:0 0 12px;">${heading}</h2><table cellpadding="4" style="color:${EMAIL_TEXT_COLOR};">` +
     lines.map(([label, value]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${escapeHtml(value)}</td></tr>`).join("") +
     "</table>"
   );
@@ -70,7 +71,7 @@ async function sendToPerson({ workshopId, workshop, person, outcome }) {
     "",
     "Ako imate bilo kakvo pitanje, samo odgovorite na ovaj mejl.",
     "",
-    "Jasna Flower Studio",
+    STUDIO_NAME,
   ];
   const text = lines.join("\n");
   const html = emailLayout(lines.map((line) => (line ? `<p>${escapeHtml(line)}</p>` : "")).join(""));

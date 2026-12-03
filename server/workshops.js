@@ -6,7 +6,7 @@ const { validateContact } = require("./validation");
 const { sendWorkshopEmails } = require("./workshop-email");
 
 // Workshops open for signup. The id is stored with every signup and e-mail log entry; never change an id
-// that already has signups. Keep title and places in sync with pages/workshops.html and pages/workshop-signup.html.
+// that already has signups. The title and places are the only copy: the workshop pages load them from GET /api/workshops/<id>.
 const WORKSHOPS = {
   "novogodisnja-ikebana": { title: "Napravi svoju novogodišnju ikebanu!", places: 6 },
 };

@@ -11,6 +11,11 @@ function escapeHtml(text) {
     .replace(/'/g, "&#39;");
 }
 
+// The server stores times in UTC ("2026-11-27 07:53:49"); show them in Serbian time.
+function formatUtcTime(utcText) {
+  return new Date(utcText.replace(" ", "T") + "Z").toLocaleString("sr-Latn-RS", { timeZone: "Europe/Belgrade" });
+}
+
 // Calls the server and returns its JSON. Throws an Error with the server's message when it refuses.
 async function adminRequest(url, method = "GET", body) {
   const response = await fetch(url, {

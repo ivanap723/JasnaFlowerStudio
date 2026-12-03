@@ -4,9 +4,10 @@
 const fs = require("fs");
 const path = require("path");
 const db = require("./db");
+const { STUDIO_NAME, EMAIL_BG_COLOR, EMAIL_TEXT_COLOR, EMAIL_LINK_COLOR, EMAIL_LOGO_WIDTH } = require("./config");
 
 // While you have no verified domain, Resend only allows this test sender, and only to your own address.
-const FROM = "Jasna Flower Studio <onboarding@resend.dev>";
+const FROM = `${STUDIO_NAME} <onboarding@resend.dev>`;
 
 // Text typed by buyers must never be put into HTML as it is, or it could inject its own HTML.
 function escapeHtml(text) {
@@ -59,11 +60,11 @@ const LOGO_ATTACHMENT = {
 // Wraps the message HTML in the shared layout: green background (same as the website), white text.
 // Tables and inline styles are used because email apps ignore most CSS.
 function emailLayout(bodyHtml) {
-  const green = "#0f2a1d";   // --color-bg in css/tokens.css
+  const green = EMAIL_BG_COLOR;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${green}" style="background:${green};">
   <tr><td align="center" style="padding:24px 16px;">
-    <img src="cid:logo" alt="Jasna Flower Studio" width="120" style="display:block;border:0;height:auto;margin:0 auto 16px;">
-    <div style="max-width:600px;text-align:left;font-family:Georgia,serif;font-size:16px;line-height:1.5;color:#ffffff;">${bodyHtml}</div>
+    <img src="cid:logo" alt="${STUDIO_NAME}" width="${EMAIL_LOGO_WIDTH}" style="display:block;border:0;height:auto;margin:0 auto 16px;">
+    <div style="max-width:600px;text-align:left;font-family:Georgia,serif;font-size:16px;line-height:1.5;color:${EMAIL_TEXT_COLOR};">${bodyHtml}</div>
   </td></tr>
 </table>`;
 }
@@ -87,7 +88,7 @@ async function sendContactEmail({ name, email, message }) {
 
   const text = `Ime i prezime: ${name}\nEmail: ${email}\n\n${message}`;
   const html = emailLayout(
-    '<h2 style="color:#ffffff;margin:0 0 12px;">Nova poruka sa sajta</h2>' +
+    `<h2 style="color:${EMAIL_TEXT_COLOR};margin:0 0 12px;">Nova poruka sa sajta</h2>` +
     `<p><strong>Ime i prezime:</strong> ${escapeHtml(name)}<br><strong>Email:</strong> ${escapeHtml(email)}</p>` +
     `<p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`
   );
@@ -137,9 +138,9 @@ async function sendOrderEmail(order, id) {
   const lines = orderLines(order, id);
   const text = lines.map(([label, value]) => `${label}: ${value}`).join("\n");
   const html = emailLayout(
-    "<h2 style=\"color:#ffffff;margin:0 0 12px;\">Nova porudžbina</h2><table cellpadding=\"4\" style=\"color:#ffffff;\">" +
+    `<h2 style="color:${EMAIL_TEXT_COLOR};margin:0 0 12px;">Nova porudžbina</h2><table cellpadding="4" style="color:${EMAIL_TEXT_COLOR};">` +
     lines.map(([label, value, isLink]) => {
-      const cell = isLink ? `<a href="${escapeHtml(value)}" style="color:#e8b4b8;">Otvori u Google Maps</a>` : escapeHtml(value);
+      const cell = isLink ? `<a href="${escapeHtml(value)}" style="color:${EMAIL_LINK_COLOR};">Otvori u Google Maps</a>` : escapeHtml(value);
       return `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${cell}</td></tr>`;
     }).join("") +
     "</table>"
@@ -233,7 +234,7 @@ async function sendOrderStatusEmail(order, status) {
     "",
     "Ako imate bilo kakvo pitanje, samo odgovorite na ovaj mejl.",
     "",
-    "Jasna Flower Studio",
+    STUDIO_NAME,
   ];
   const text = lines.join("\n");
   const html = emailLayout(lines.map((line) => (line ? `<p>${escapeHtml(line)}</p>` : "")).join(""));

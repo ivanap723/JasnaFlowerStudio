@@ -1,5 +1,6 @@
 // Checks of buyer / participant / visitor details, shared by orders, workshop signups and the contact form.
 // Never trust the browser: anyone can send anything to the server. The browser versions are in js/validation.js.
+const { MAX_LENGTH } = require("./config");
 
 // Trimmed text, cut to `max` characters ("" when it is not text at all).
 function cleanText(value, max) {
@@ -14,9 +15,9 @@ const PHONE_PATTERN = /^(\+381|0)6\d{7,8}$/;
 
 // Checks name, e-mail and phone. Returns { error } (in Serbian) or { name, email, phone } (cleaned).
 function validateContact(rawName, rawEmail, rawPhone) {
-  const name = cleanText(rawName, 100);
-  const email = cleanText(rawEmail, 200);
-  const phone = cleanText(rawPhone, 30);
+  const name = cleanText(rawName, MAX_LENGTH.name);
+  const email = cleanText(rawEmail, MAX_LENGTH.email);
+  const phone = cleanText(rawPhone, MAX_LENGTH.phone);
 
   if (!NAME_PATTERN.test(name)) return { error: "Upišite ime i prezime." };
   if (!EMAIL_PATTERN.test(email)) return { error: "Upišite ispravan email." };
@@ -28,9 +29,9 @@ function validateContact(rawName, rawEmail, rawPhone) {
 
 // Checks a message from the contact form. Returns { error } or { name, email, message } (cleaned).
 function validateMessage(rawName, rawEmail, rawMessage) {
-  const name = cleanText(rawName, 100);
-  const email = cleanText(rawEmail, 200);
-  const message = cleanText(rawMessage, 2000);
+  const name = cleanText(rawName, MAX_LENGTH.name);
+  const email = cleanText(rawEmail, MAX_LENGTH.email);
+  const message = cleanText(rawMessage, MAX_LENGTH.message);
 
   if (!NAME_PATTERN.test(name)) return { error: "Upišite ime i prezime." };
   if (!EMAIL_PATTERN.test(email)) return { error: "Upišite ispravan email." };

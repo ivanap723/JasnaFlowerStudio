@@ -28,11 +28,6 @@ function formatDate(isoDate) {
   return `${day}.${month}.${year}.`;
 }
 
-// The server stores times in UTC ("2026-11-27 07:53:49"); show them in Serbian time.
-function formatPlacedAt(utcText) {
-  return new Date(utcText.replace(" ", "T") + "Z").toLocaleString("sr-Latn-RS", { timeZone: "Europe/Belgrade" });
-}
-
 function orderHtml(order) {
   const colors = order.colors.split(",").map((value) => optionLabels[`color:${value}`] || value).join(", ");
   const base = order.base ? optionLabels[`base:${order.base}`] || order.base : null;
@@ -45,7 +40,7 @@ function orderHtml(order) {
     ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"],
     order.address ? ["Adresa", `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}" target="_blank" rel="noopener">${escapeHtml(order.address)}</a>`] : null,
     ["Željeni datum", formatDate(order.wanted_date)],
-    ["Poručeno", formatPlacedAt(order.created_at)],
+    ["Poručeno", formatUtcTime(order.created_at)],
   ].filter(Boolean);
 
   const actions = STATUS_ACTIONS[order.status] || [];

@@ -1,6 +1,6 @@
 // Renders the shared header + menu bar on every page.
 // To add a page to the menu, add one line to MENU_ITEMS.
-const SITE_NAME = "Jasna Flower Studio";
+const SITE_NAME = "Jasna Flower Studio";   // also STUDIO_NAME in server/config.js (e-mails)
 
 const MENU_ITEMS = [
   { label: "Početna", href: "index.html" },

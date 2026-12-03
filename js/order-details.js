@@ -1,10 +1,10 @@
 // Shared by every order page: adds buyer contact details, pickup/delivery choice and the
 // wanted date to the order form (just above the buttons). Load it before the page's own order script.
-const MIN_PREPARATION_HOURS = 48;   // an order needs at least this long to be prepared
+// Needs js/stock.js (loadOrderRules): the minimum preparation time comes from the server.
 
-// Today + 48h as yyyy-mm-dd (local time), used as the earliest selectable date.
-function earliestOrderDate() {
-  const d = new Date(Date.now() + MIN_PREPARATION_HOURS * 60 * 60 * 1000);
+// Today + the preparation time as yyyy-mm-dd (local time), used as the earliest selectable date.
+function earliestOrderDate(minPreparationHours) {
+  const d = new Date(Date.now() + minPreparationHours * 60 * 60 * 1000);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -41,9 +41,10 @@ async function sendOrder(order) {
   }
 }
 
-(function addOrderDetails() {
+async function addOrderDetails() {
   const form = document.getElementById("order-form");
-  const minDate = earliestOrderDate();
+  const { minPreparationHours } = await loadOrderRules();
+  const minDate = earliestOrderDate(minPreparationHours);
 
   const details = document.createElement("div");
   details.className = "order-details";
@@ -70,7 +71,7 @@ async function sendOrder(order) {
       <legend>Datum preuzimanja / dostave:</legend>
       <div class="order-fields">
         <label><input type="date" name="wanted_date" min="${minDate}" required></label>
-        <p class="note-highlight">Za pripremu narudžbine potrebno je najmanje 48 sati.</p>
+        <p class="note-highlight">Za pripremu narudžbine potrebno je najmanje ${minPreparationHours} sati.</p>
       </div>
     </fieldset>`;
   form.querySelector(".button-row").before(details);
@@ -98,7 +99,8 @@ async function sendOrder(order) {
     if (dateInput.value && dateInput.value < minDate) {
       e.preventDefault();
       e.stopImmediatePropagation();   // keeps the page script from showing "thank you"
-      showMessage("Izaberite datum koji je najmanje 48 sati od danas.", "error");
+      showMessage(`Izaberite datum koji je najmanje ${minPreparationHours} sati od danas.`, "error");
     }
   });
-})();
+}
+addOrderDetails().catch(() => { showMessage("Podaci za porudžbinu trenutno nisu dostupni. Pokušajte kasnije.", "error"); });

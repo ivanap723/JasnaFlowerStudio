@@ -4,12 +4,14 @@ const express = require("express");
 const { validateMessage } = require("./validation");
 const { sendContactEmail } = require("./email");
 
+const { CONTACT_LIMIT, CONTACT_WINDOW_MINUTES } = require("./config");
+
 const router = express.Router();
 
-// Simple protection against someone flooding your inbox: at most 5 messages per visitor (IP address) per 10 minutes.
+// Simple protection against someone flooding your inbox (limits are in config.js).
 // Kept in memory only, so it starts from zero when the server restarts.
-const LIMIT = 5;
-const WINDOW_MS = 10 * 60 * 1000;
+const LIMIT = CONTACT_LIMIT;
+const WINDOW_MS = CONTACT_WINDOW_MINUTES * 60 * 1000;
 const recent = new Map();   // ip -> times of the latest messages
 
 function isOverLimit(ip) {

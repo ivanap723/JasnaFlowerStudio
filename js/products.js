@@ -1,13 +1,6 @@
 // Products page: shows the product list and filters it by the ?q= search term.
-// Edit the description and price of each product below.
-const PRODUCTS = [
-  { name: "Venčić S", price: 20, description: "Prečnik 15cm", orderPage: "order-vencic.html" },
-  { name: "Venčić M", price: 30, description: "Prečnik 25cm", orderPage: "order-vencic.html" },
-  { name: "Venčić L", price: 40, description: "Prečnik 35cm", orderPage: "order-vencic.html" },
-  { name: "Ikebana S", price: 20, description: "Ikebana u čaši", orderPage: "order-ikebana.html" },
-  { name: "Ikebana M", price: 30, description: "Okrugla ikebana prečnika 25cm", orderPage: "order-ikebana.html" },
-  { name: "Ikebana L", price: 40, description: "Okrugla ikebana prečnika 35cm", orderPage: "order-ikebana.html" },
-];
+// The list itself is in server/products.js (loaded from /api/products).
+let PRODUCTS = [];
 
 function renderProducts(products) {
   const list = document.getElementById("product-list");
@@ -38,4 +31,15 @@ function filterProducts(term) {
 }
 
 const searchTerm = new URLSearchParams(location.search).get("q") || "";
-renderProducts(filterProducts(searchTerm));
+fetch("/api/products")
+  .then((response) => {
+    if (!response.ok) throw new Error(response.status);
+    return response.json();
+  })
+  .then((products) => {
+    PRODUCTS = products;
+    renderProducts(filterProducts(searchTerm));
+  })
+  .catch(() => {
+    document.getElementById("empty-state").hidden = false;   // server not reachable
+  });

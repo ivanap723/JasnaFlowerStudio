@@ -2,30 +2,21 @@
 const express = require("express");
 const path = require("path");
 const db = require("./db");
+const { PRODUCTS } = require("./products");
 const { sendOrderEmail, sendOrderStatusEmail } = require("./email");
 const { cleanText, validateContact } = require("./validation");
 
+const { PORT, TIME_ZONE, MAX_COLORS, MIN_PREPARATION_HOURS, UNITS_PER_ORDER, MAX_LENGTH } = require("./config");
+
 const app = express();
-const PORT = 3000;
 app.use(express.json());   // lets routes read JSON sent by the browser as req.body
 
-// Products that can be ordered, and whether they ask for a base. Keep in sync with js/products.js.
-const ORDERABLE_PRODUCTS = {
-  "Venčić S": { needsBase: true },
-  "Venčić M": { needsBase: true },
-  "Venčić L": { needsBase: true },
-  "Ikebana S": { needsBase: false },
-  "Ikebana M": { needsBase: false },
-  "Ikebana L": { needsBase: false },
-};
-const MAX_COLORS = 2;
-const MIN_PREPARATION_HOURS = 48;
-const UNITS_PER_ORDER = 1;   // how much of each chosen color / base one order uses up
+// Every product in the list (server/products.js) can be ordered.
 
 // Earliest allowed date as yyyy-mm-dd, in Serbian time (the 'sv-SE' format happens to be yyyy-mm-dd).
 function earliestOrderDate() {
   const earliest = new Date(Date.now() + MIN_PREPARATION_HOURS * 60 * 60 * 1000);
-  return earliest.toLocaleDateString("sv-SE", { timeZone: "Europe/Belgrade" });
+  return earliest.toLocaleDateString("sv-SE", { timeZone: TIME_ZONE });
 }
 
 // True if the option exists, you have not switched it off, and enough units are left.
@@ -39,11 +30,11 @@ class OutOfStockError extends Error {}
 // Checks the data sent by the order form. Returns { error } or { order } (cleaned data).
 // Never trust the browser: anyone can send anything to this address.
 function validateOrder(body) {
-  const product = ORDERABLE_PRODUCTS[body.product];
+  const product = PRODUCTS.find((p) => p.name === body.product);
   if (!product) return { error: "Nepoznat proizvod." };
 
   const colors = Array.isArray(body.colors) ? [...new Set(body.colors)] : [];
-  if (colors.length < 1 || colors.length > MAX_COLORS) return { error: "Izaberite 1 ili 2 boje." };
+  if (colors.length < 1 || colors.length > MAX_COLORS) return { error: `Izaberite od 1 do ${MAX_COLORS} boje.` };
   if (!colors.every((c) => typeof c === "string" && isInStock("color", c))) {
     return { error: "Neka od izabranih boja nije dostupna." };
   }
@@ -60,13 +51,13 @@ function validateOrder(body) {
 
   const delivery = body.delivery;
   if (delivery !== "preuzimanje" && delivery !== "dostava") return { error: "Izaberite preuzimanje ili dostavu." };
-  const address = delivery === "dostava" ? cleanText(body.address, 200) : null;
+  const address = delivery === "dostava" ? cleanText(body.address, MAX_LENGTH.address) : null;
   if (delivery === "dostava" && !address) return { error: "Upišite adresu za dostavu." };
 
   const wanted_date = body.wanted_date;
   const isRealDate = /^\d{4}-\d{2}-\d{2}$/.test(wanted_date) && !Number.isNaN(Date.parse(wanted_date));
   if (!isRealDate) return { error: "Izaberite datum." };
-  if (wanted_date < earliestOrderDate()) return { error: "Izaberite datum koji je najmanje 48 sati od danas." };
+  if (wanted_date < earliestOrderDate()) return { error: `Izaberite datum koji je najmanje ${MIN_PREPARATION_HOURS} sati od danas.` };
 
   return {
     order: { product: body.product, colors: colors.join(","), base, buyer_name, buyer_email, buyer_phone, delivery, address, wanted_date },
@@ -119,6 +110,12 @@ app.post("/api/orders", (req, res) => {
   res.status(201).json({ id });
 });
 
+// GET /api/order-rules -> the limits the order forms show and check (same values the server enforces).
+app.get("/api/order-rules", (req, res) => res.json({ maxColors: MAX_COLORS, minPreparationHours: MIN_PREPARATION_HOURS }));
+
+// GET /api/products -> the product list for the products page.
+app.get("/api/products", (req, res) => res.json(PRODUCTS));
+
 // GET /api/options -> every color/base and whether it is in stock.
 app.get("/api/options", (req, res) => {
   const rows = db.prepare("SELECT category, value, label, available, quantity FROM options ORDER BY id").all();
@@ -136,7 +133,7 @@ app.use(require("./workshops").router);
 app.use(require("./contact").router);
 
 // Admin pages and routes (login required). Must come before the static files below.
-app.use(require("./admin")({ unitsPerOrder: UNITS_PER_ORDER }));
+app.use(require("./admin"));
 
 // The website itself. ONLY these folders are public: never serve the whole project folder,
 // because it also holds the database (server/data.db), the code and your settings.

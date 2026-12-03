@@ -23,20 +23,22 @@ Run `npm start` and open http://localhost:3000 to view it (it forwards to `pages
 - `js/message.js`: `showMessage(text, kind)`, the big pop-up message at the top of the screen (green/red/yellow) used by every form and admin page; styles `.message` in `css/base.css`.
 - `js/glitter.js`: falling glitter that trails the mouse cursor on every page.
 - `js/gallery.js`: carousels (`CAROUSELS`: title, folder, count) plus the enlarged-photo lightbox.
-- `js/products.js`: product list (`PRODUCTS`, with `orderPage` for products that can be ordered) and search filtering (`?q=term`).
-- `js/stock.js`: loads colors/bases and their availability from `/api/options` (shared by the order pages).
+- `js/products.js`: loads the product list from `GET /api/products` and does the search filtering (`?q=term`).
+- `js/stock.js`: `loadOrderRules()` (max colors and minimum preparation time from `/api/order-rules`); loads colors/bases and their availability from `/api/options` (shared by the order pages).
 - `js/order-details.js`: adds buyer details, pickup/delivery and date (min. 48 h ahead) to an order form and sends the order (`sendOrder`).
 - `js/address-lookup.js`: "Pronađi adresu" button for the delivery address, searching Nominatim (free, OpenStreetMap, no key; one search per click because Nominatim forbids suggest-as-you-type; buyers may still type any address). The owner e-mail contains a Google Maps link built from the address text (`mapsLink` in `server/email.js`).
 - `js/order-vencic.js`, `js/order-ikebana.js`: the two order forms (Venčić has a base question, Ikebana does not).
 - `js/contact.js`: sends the contact form (`POST /api/contact`).
 - `js/validation.js`: name, e-mail and phone checks shared by the order, workshop signup and contact forms (the server rules are in `server/validation.js`).
+- `js/workshops.js`: fills the workshop cards on `workshops.html` (title, places) from the server.
 - `js/workshop-signup.js`: sends a workshop signup (`POST /api/workshops/<id>/signups`); the workshop id is the form's `data-workshop`.
-- `js/admin-common.js`, `js/admin-orders.js`, `js/admin-workshops.js`, `js/admin-stock.js`, `js/admin-emails.js`: the admin pages (`admin-emails.js` serves the three e-mail pages, chosen by `<body data-email-scope>`).
+- `js/admin-common.js` (also `escapeHtml`, `formatUtcTime`), `js/admin-orders.js`, `js/admin-workshops.js`, `js/admin-stock.js`, `js/admin-emails.js`: the admin pages (`admin-emails.js` serves the three e-mail pages, chosen by `<body data-email-scope>`).
 - `images/gallery/<folder>/1.jpg ... N.jpg`: gallery photos. `images/bouquet.png`: home page picture. `images/order/<category>-<value>.jpg`: option photos on the order forms (e.g. `color-crvena.jpg`, `base-jelka.jpg`).
 - `specs/*.spec.md`: one design handoff spec per page, plus `shared-layout.spec.md` and `admin.spec.md`.
 
 ### Server (`server/`)
-- `server.js`: Express app. Public API: `GET /api/options`, `POST /api/orders` (validates everything again on the server). Serves ONLY `pages/`, `css/`, `js/`, `images/` as the website; never serve the project folder (it holds the database and code). `/` forwards to `/pages/index.html`.
+- `config.js`: all settings you may want to change (port, max colors, 48 h minimum, units per order, text length limits, contact-form limit, studio name, e-mail look). The order forms read `MAX_COLORS` and `MIN_PREPARATION_HOURS` from `GET /api/order-rules`.
+- `products.js`: the product list. `server.js`: Express app. Public API: `GET /api/products`, `GET /api/order-rules`, `GET /api/options`, `POST /api/orders` (validates everything again on the server). Serves ONLY `pages/`, `css/`, `js/`, `images/` as the website; never serve the project folder (it holds the database and code). `/` forwards to `/pages/index.html`.
 - `admin.js`: admin login (HTTP Basic, user `admin`, password `ADMIN_PASSWORD`) and `/api/admin/*`: orders list, order status changes, stock editing, e-mail log.
 - `email.js`: e-mails through Resend, plus the e-mail log (also used by the workshop e-mails). The wording of the buyer e-mails is in `statusMessage`.
 - `workshops.js`: `WORKSHOPS` (id, title, number of places) and `POST /api/workshops/:id/signups`. `workshop-email.js`: the owner and participant e-mails for signups (wording inside).
@@ -56,16 +58,15 @@ Run `npm start` and open http://localhost:3000 to view it (it forwards to `pages
 - Use tokens from `css/tokens.css` instead of hard-coded values.
 - Keep one responsibility per file; keep specs in `specs/` updated when a page changes.
 - Respect `prefers-reduced-motion` for animations.
-- The product list exists in two places and must stay in sync: `js/products.js` and `ORDERABLE_PRODUCTS` in `server/server.js`.
-- Workshops: title and number of places are in `WORKSHOPS` in `server/workshops.js` and the title and number of places are also written by hand in `pages/workshops.html`; keep them in sync (the signup page shows "taken/places" from `GET /api/workshops/:id`). A workshop id is stored in signups and the e-mail log: never change an id that already has signups. The admin board "Radionice" lanes: Aktivna (free places), Popunjena (all places taken; automatic), Završena (you mark it; "Vrati u aktivne" reopens it). A new workshop needs a new entry, a signup page with `data-workshop`, and a card on `workshops.html`.
+- The product list (name, price, description, `orderPage`, `needsBase`) is only in `server/products.js`; the products page and the order check both read it.
+- Workshops: title and number of places are only in `WORKSHOPS` in `server/workshops.js`; `workshops.html` (via `js/workshops.js`) and the signup page load them from `GET /api/workshops/:id` (location and fee are written in the HTML). A workshop id is stored in signups and the e-mail log: never change an id that already has signups. The admin board "Radionice" lanes: Aktivna (free places), Popunjena (all places taken; automatic), Završena (you mark it; "Vrati u aktivne" reopens it). A new workshop needs a new entry, a signup page with `data-workshop`, and a card on `workshops.html` with `data-workshop`, `data-workshop-title` and `data-workshop-places`.
 
 ## Open items
-- Prices are stored only in `js/products.js`; they are not saved with orders. Cart and online payment do not exist yet.
+- Prices are stored only in `server/products.js`; they are not saved with orders. Cart and online payment do not exist yet.
 - Buyer e-mails are not really sent until a domain is verified in Resend (`BUYER_EMAIL_FROM`).
 - The admin login needs HTTPS when the site goes online.
 - E-mails have the logo (`images/logo.png`, inline attachment) but no illustrations yet; the shared look is `emailLayout` in `server/email.js`.
 - Gallery photo alt text is generic ("Weddings, photo 3").
-- `npm run dev` (Vite) no longer opens a home page; use `npm start`.
 
 ## Working rules
 ### Scope of changes

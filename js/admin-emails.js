@@ -34,17 +34,12 @@ if (kindFilter) kindFilter.append(...SCOPE_KINDS[scope].map((kind) => new Option
 
 let emails = [];
 
-// The server stores times in UTC ("2026-11-27 07:53:49"); show them in Serbian time.
-function formatTime(utcText) {
-  return new Date(utcText.replace(" ", "T") + "Z").toLocaleString("sr-Latn-RS", { timeZone: "Europe/Belgrade" });
-}
-
 function emailHtml(email) {
   const about = email.order_id ? ` · #${email.order_id}` : email.workshop_id ? ` · ${email.workshop_id}` : "";
   return `
     <details class="card email-card">
       <summary>
-        <span class="email-time">${formatTime(email.created_at)}</span>
+        <span class="email-time">${formatUtcTime(email.created_at)}</span>
         <span class="email-kind">${escapeHtml(KIND_LABELS[email.kind] || email.kind)}${escapeHtml(about)}</span>
         <span class="email-to">${escapeHtml(email.recipient)}</span>
         <span class="order-status email-result-${escapeHtml(email.result)}">${escapeHtml(RESULT_LABELS[email.result] || email.result)}</span>

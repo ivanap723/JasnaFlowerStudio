@@ -1,6 +1,5 @@
 // Order page for wreaths (Venčić S / M / L). Nothing is sent yet: it only shows a thank-you.
 // Colors and bases come from the server (js/stock.js); out-of-stock ones are greyed out.
-const MAX_COLORS = 2;
 
 // Builds one option: a photo above a label, with a checkbox or radio button.
 function optionHtml(type, name, option) {
@@ -37,10 +36,12 @@ if (productName) {
 }
 
 const form = document.getElementById("order-form");
+let maxColors = 0;   // set from the server (loadOrderRules in js/stock.js) before the colors are drawn
 
 // Loads colors and bases from the server and draws them. Picks the buyer already made are kept,
 // unless that option has meanwhile run out. Called on page load and after every order attempt.
 async function refreshOptions() {
+  maxColors = (await loadOrderRules()).maxColors;
   const picked = [...form.querySelectorAll('input[name="color"]:checked, input[name="base"]:checked')]
     .map((input) => ({ name: input.name, value: input.value }));
   const [colors, bases] = await Promise.all([loadOptions("color"), loadOptions("base")]);
@@ -55,11 +56,11 @@ async function refreshOptions() {
 
 refreshOptions().catch(() => { showMessage("Opcije trenutno nisu dostupne. Pokušajte kasnije.", "error"); });
 
-// Out-of-stock colors stay disabled; once 2 colors are picked, the remaining ones are disabled too.
+// Out-of-stock colors stay disabled; once the most allowed colors are picked, the remaining ones are disabled too.
 function updateColorLimit() {
   const boxes = form.querySelectorAll('input[name="color"]');
   const chosen = form.querySelectorAll('input[name="color"]:checked').length;
-  boxes.forEach((box) => { box.disabled = "out" in box.dataset || (chosen >= MAX_COLORS && !box.checked); });
+  boxes.forEach((box) => { box.disabled = "out" in box.dataset || (chosen >= maxColors && !box.checked); });
 }
 form.addEventListener("change", (e) => { if (e.target.name === "color") updateColorLimit(); });
 

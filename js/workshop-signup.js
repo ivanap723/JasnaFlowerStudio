@@ -11,7 +11,8 @@ setupContactChecks(form.elements.name, form.elements.phone);   // same input che
 async function refreshSeats() {
   const response = await fetch(`/api/workshops/${form.dataset.workshop}`);
   if (!response.ok) throw new Error();
-  const { places, taken, status } = await response.json();
+  const { title, places, taken, status } = await response.json();
+  document.getElementById("workshop-title").textContent = title;
   if (status === "finished") {
     seats.textContent = "Radionica trenutno nije dostupna. Obavestićemo Vas o sledećem datumu radionice!";
   } else {

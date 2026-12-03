@@ -12,7 +12,7 @@ Product listing. Also the target of the menu search: `products.html?q=term` filt
 ### Components
 | Component | Props | Notes |
 |-----------|-------|-------|
-| Product card | `name`, `price`, `description`, `orderPage` | Data in `js/products.js` (`PRODUCTS`): Venčić S/M/L and Ikebana S/M/L |
+| Product card | `name`, `price`, `description`, `orderPage` | Data in `server/products.js` (`PRODUCTS`), loaded from `GET /api/products`: Venčić S/M/L and Ikebana S/M/L |
 | Naruči button | `orderPage` | A link to `order-vencic.html` or `order-ikebana.html` with `?product=<name>`. Without `orderPage` it is an inert button |
 | Empty state | none | "Nijedan proizvod ne odgovara vašoj pretrazi." |
 
@@ -30,7 +30,7 @@ Grid reflows from 4 columns to 1 as width shrinks.
 - Cards on the products, services and workshops pages are the same size: `.product-card` has `min-height: 22rem` and `.grid` rows are equally tall (`grid-auto-rows: 1fr`), both in `css/base.css`. A card with much more text than now would grow taller.
 - **Long names**: wrap, no truncation.
 - **Price format**: euro, whole numbers. Prices live only here; they are not saved with orders.
-- **Adding a product that can be ordered**: also add it to `ORDERABLE_PRODUCTS` in `server/server.js`, or the server refuses its orders.
+- **Adding a product**: add it only to `server/products.js` (set `orderPage` and `needsBase`); the page and the order check both read that list.
 - **Security**: escape text before inserting it into HTML if data ever comes from a backend.
 
 ### Accessibility Notes
