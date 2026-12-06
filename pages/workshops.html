@@ -7,7 +7,11 @@
   <link rel="stylesheet" href="../css/tokens.css">
   <link rel="stylesheet" href="../css/base.css">
   <link rel="stylesheet" href="../css/layout.css">
+  <link rel="stylesheet" href="../css/card-carousel.css">
   <style>
+    /* Workshop cards are big and wide: one per row, on the left, with larger text. */
+    .grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; justify-items: start; }
+    .grid .product-card { width: 100%; max-width: 500px; padding: var(--space-md); }
     /* Tighter spacing between the workshop detail lines. */
     .product-card p { margin: 0 0 var(--space-xs); }
     .product-card p:last-of-type { margin-bottom: var(--space-md); }   /* gap above the button */
@@ -21,10 +25,11 @@
   <main class="container">
     <div class="grid">
       <section class="card product-card" data-workshop="novogodisnja-ikebana">
+        <div class="card-carousel" data-folder="new-year" data-photos="4,21,15,11,8" data-alt="Novogodišnja ikebana, slika"></div>
         <h3 class="card-title" data-workshop-title></h3>
         <p class="muted">Broj mesta: <span data-workshop-places></span></p>
         <p class="muted">Lokacija: Zrenjanin</p>
-        <p><strong>Kotizacija: 25€</strong></p>
+        <p><strong>Kotizacija: <span data-workshop-price></span>€</strong></p>
         <a class="button" href="workshop-signup.html">Saznaj više</a>
       </section>
     </div>
@@ -32,5 +37,6 @@
   <script src="../js/layout.js"></script>
   <script src="../js/glitter.js"></script>
   <script src="../js/workshops.js"></script>
+  <script src="../js/card-carousel.js"></script>
 </body>
 </html>

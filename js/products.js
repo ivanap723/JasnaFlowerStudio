@@ -1,4 +1,4 @@
-// Products page: shows the product list and filters it by the ?q= search term.
+// Products page: shows the product list and filters it (search text from ?q= or the filter bar, highest price, availability, sorting).
 // The list itself is in the database (edited on the admin page; loaded from /api/products).
 let PRODUCTS = null;   // null until the first load
 const PRODUCTS_REFRESH_SECONDS = 10;   // how often the amounts are asked for again
@@ -15,7 +15,7 @@ function renderProducts(products) {
         ${p.image ? `<img class="product-photo" data-zoom src="../images/products/${encodeURIComponent(p.image)}" alt="${escapeText(p.name)}" loading="lazy">` : ""}
         <h3 class="card-title">${escapeText(p.name)}</h3>
         <p class="muted">Opis: ${escapeText(p.description)}</p>
-        <p><strong>Cena: €${p.price}</strong></p>
+        <p class="product-price">€${p.price}</p>
         <p class="muted">Dostupno: ${p.quantity}</p>
         ${
           p.available
@@ -47,14 +47,34 @@ document.getElementById("product-list").addEventListener("click", (e) => {
   showMessage("Dodato u korpu.", "ok");
 });
 
-function filterProducts(term) {
-  const query = term.trim().toLowerCase();
-  return (PRODUCTS || []).filter((p) =>
-    (p.name + " " + p.description).toLowerCase().includes(query)
-  );
+// The filter bar (search text, highest price, only available, sorting) applied to the loaded list.
+const filterForm = document.getElementById("product-filters");
+
+function filterProducts() {
+  const query = filterForm.elements.q.value.trim().toLowerCase();
+  const maxPrice = parseFloat(filterForm.elements.max.value);
+  const onlyAvailable = filterForm.elements.available.checked;
+  const sort = filterForm.elements.sort.value;
+
+  const found = (PRODUCTS || []).filter((p) =>
+    (p.name + " " + p.description).toLowerCase().includes(query) &&
+    (Number.isNaN(maxPrice) || maxPrice < 0 || p.price <= maxPrice) &&
+    (!onlyAvailable || p.available));
+  if (sort === "price-asc") found.sort((a, b) => a.price - b.price);
+  if (sort === "price-desc") found.sort((a, b) => b.price - a.price);
+  if (sort === "name") found.sort((a, b) => a.name.localeCompare(b.name, "sr"));
+  return found;
 }
 
-const searchTerm = new URLSearchParams(location.search).get("q") || "";
+// The price box takes no negative numbers (min="0" alone does not stop typing or pasting a minus sign).
+const maxPriceInput = filterForm.elements.max;
+maxPriceInput.addEventListener("keydown", (e) => { if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault(); });
+maxPriceInput.addEventListener("input", () => { if (maxPriceInput.value.includes("-")) maxPriceInput.value = maxPriceInput.value.replace(/-/g, ""); });
+
+filterForm.addEventListener("input", () => renderProducts(filterProducts()));
+filterForm.addEventListener("submit", (e) => e.preventDefault());
+
+filterForm.elements.q.value = new URLSearchParams(location.search).get("q") || "";   // the menu search leads here with ?q=
 
 // Loads the list (with the pieces left) and draws it. Called on page load and then again and again,
 // so the amounts follow every order that is processed.
@@ -64,7 +84,7 @@ async function loadProducts() {
   const products = await response.json();
   if (PRODUCTS && JSON.stringify(products) === JSON.stringify(PRODUCTS)) return;   // nothing changed: leave the page alone
   PRODUCTS = products;
-  renderProducts(filterProducts(searchTerm));
+  renderProducts(filterProducts());
 }
 
 loadProducts().catch(() => {

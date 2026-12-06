@@ -1,14 +1,13 @@
-// Workshop signups: POST /api/workshops/<id>/signups. Counts the places, saves the signup (also when the
-// workshop is full, so you can see the interest) and sends the e-mails (see server/workshop-email.js).
+// Workshops: their data (title, fee, places) and the places taken. A place is bought through the cart like a product:
+// the order holds the place while it is being paid (reservePlace), payment confirms it, cancelling or not paying frees it.
+// The e-mails for a paid place are sent from server/payment.js (see server/workshop-email.js).
 const express = require("express");
 const db = require("./db");
-const { validateContact } = require("./validation");
-const { sendWorkshopEmails } = require("./workshop-email");
 
 // Workshops open for signup. The id is stored with every signup and e-mail log entry; never change an id
-// that already has signups. The title and places are the only copy: the workshop pages load them from GET /api/workshops/<id>.
+// that already has signups. The title, fee (price, in euros) and places are the only copy: the workshop pages and the cart load them from the server.
 const WORKSHOPS = {
-  "novogodisnja-ikebana": { title: "Napravi svoju novogodišnju ikebanu!", places: 6 },
+  "novogodisnja-ikebana": { title: "Napravi svoju novogodišnju ikebanu!", price: 25, places: 6 },
 };
 
 const router = express.Router();
@@ -25,9 +24,9 @@ function currentRound(workshopId) {
   return state ? state.round : 1;
 }
 
-// How many places are taken in the current round (signups that were accepted).
+// How many places are taken in the current round: paid ones plus the ones held for an order that is being paid.
 function takenPlaces(workshopId) {
-  return db.prepare("SELECT COUNT(*) AS n FROM workshop_signups WHERE workshop_id = ? AND round = ? AND status = 'accepted'")
+  return db.prepare("SELECT COUNT(*) AS n FROM workshop_signups WHERE workshop_id = ? AND round = ? AND status IN ('accepted', 'reserved')")
     .get(workshopId, currentRound(workshopId)).n;
 }
 
@@ -38,63 +37,51 @@ function workshopStatus(workshopId) {
   return takenPlaces(workshopId) >= WORKSHOPS[workshopId].places ? "full" : "active";
 }
 
-// GET /api/workshops/<id> -> { title, places, taken, status }, so the signup page can show "2/6"
-// (status: "active", "full" or "finished").
+// What the website shows about a workshop: { id, title, price, places, taken, status } (status: "active", "full" or "finished").
+function publicWorkshop(id) {
+  const { title, price, places } = WORKSHOPS[id];
+  return { id, title, price, places, taken: takenPlaces(id), status: workshopStatus(id) };
+}
+
+// GET /api/workshops -> all workshops (the cart uses it).
+router.get("/api/workshops", (req, res) => res.json(Object.keys(WORKSHOPS).map(publicWorkshop)));
+
+// GET /api/workshops/<id> -> one workshop, so the pages can show "2/6" and the fee.
 router.get("/api/workshops/:id", (req, res) => {
-  const workshop = Object.hasOwn(WORKSHOPS, req.params.id) ? WORKSHOPS[req.params.id] : null;
-  if (!workshop) return res.status(404).json({ error: "Nepoznata radionica." });
-  res.json({ title: workshop.title, places: workshop.places, taken: takenPlaces(req.params.id), status: workshopStatus(req.params.id) });
+  if (!Object.hasOwn(WORKSHOPS, req.params.id)) return res.status(404).json({ error: "Nepoznata radionica." });
+  res.json(publicWorkshop(req.params.id));
 });
 
-// Body: { name, email, phone }. Answers { status: "accepted" } or { status: "full" } (no places left).
-// One person (same first and last name) can only take one place; a second try is refused.
-router.post("/api/workshops/:id/signups", (req, res) => {
-  const workshopId = req.params.id;
-  const workshop = Object.hasOwn(WORKSHOPS, workshopId) ? WORKSHOPS[workshopId] : null;
-  if (!workshop) return res.status(404).json({ error: "Nepoznata radionica." });
+// ---- Buying a place: used by the order code (server/server.js) and the payment code (server/payment.js) ----
 
-  // A finished workshop takes no signups.
-  if (workshopStatus(workshopId) === "finished") return res.status(409).json({ error: "Radionica nije dostupna. Obavestićemo vas o sledećem datumu radionice!" });
+// Thrown when a place cannot be taken; the message (in Serbian) is shown to the buyer.
+class PlaceError extends Error {}
 
-  const body = req.body ?? {};
-  const person = validateContact(body.name, body.email, body.phone);
-  if (person.error) return res.status(400).json({ error: person.error });
+// Holds one place for a buyer while the order is being paid. Call it inside the order's database transaction,
+// so two buyers can never take the last place together. Throws PlaceError when it cannot be taken.
+// One person (same first and last name) can only take one place per workshop round; other details (e-mail, phone) may be shared.
+function reservePlace(workshopId, person, orderId) {
+  const workshop = WORKSHOPS[workshopId];
+  if (workshopStatus(workshopId) === "finished") throw new PlaceError(`Radionica „${workshop.title}“ nije dostupna.`);
 
-  // Count the places and save the signup as ONE unit of work, so two people can never take the last place together.
-  let outcome;
-  let taken;
-  let repeat = false;   // the same person already tried while the workshop was full
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    // Has this person applied before? Same name (capitals, extra spaces and accents like č / c are ignored).
-    const name = sameNameKey(person.name);
-    const round = currentRound(workshopId);
-    const same = db.prepare("SELECT name, status FROM workshop_signups WHERE workshop_id = ? AND round = ?").all(workshopId, round)
-      .filter((row) => sameNameKey(row.name) === name);
-    if (same.some((row) => row.status === "accepted")) {
-      db.exec("ROLLBACK");
-      return res.status(409).json({ error: "Već ste prijavljeni na ovu radionicu." });
-    }
+  const round = currentRound(workshopId);
+  const key = sameNameKey(person.name);
+  const names = db.prepare("SELECT name FROM workshop_signups WHERE workshop_id = ? AND round = ? AND status IN ('accepted', 'reserved')").all(workshopId, round);
+  if (names.some((row) => sameNameKey(row.name) === key)) throw new PlaceError(`Već ste prijavljeni na radionicu „${workshop.title}“.`);
+  if (takenPlaces(workshopId) >= workshop.places) throw new PlaceError(`Radionica „${workshop.title}“ je popunjena.`);
 
-    const before = takenPlaces(workshopId);
-    outcome = before < workshop.places ? "accepted" : "full";
-    repeat = outcome === "full" && same.length > 0;   // already counted as interest: no second row, no more e-mails
-    if (!repeat) db.prepare("INSERT INTO workshop_signups (workshop_id, name, email, phone, status, round) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(workshopId, person.name, person.email, person.phone, outcome, round);
-    taken = outcome === "accepted" ? before + 1 : before;
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
+  db.prepare("INSERT INTO workshop_signups (workshop_id, name, email, phone, status, round, order_id) VALUES (?, ?, ?, ?, 'reserved', ?, ?)")
+    .run(workshopId, person.name, person.email, person.phone, round, orderId);
+}
 
-  // The signup is already saved; the e-mails go out in the background and any failure is only logged.
-  if (!repeat) {
-    sendWorkshopEmails({ workshopId, workshop, person, outcome, taken })
-      .catch((err) => console.error(`Workshop ${workshopId}: e-mails failed. ${err.message}`));
-  }
+// The order was paid: its held places become real signups.
+function confirmPlaces(orderId) {
+  db.prepare("UPDATE workshop_signups SET status = 'accepted' WHERE order_id = ? AND status = 'reserved'").run(orderId);
+}
 
-  res.status(outcome === "accepted" ? 201 : 200).json({ status: outcome });
-});
+// The order was cancelled or not paid in time: its places are free again.
+function releasePlaces(orderId) {
+  db.prepare("UPDATE workshop_signups SET status = 'cancelled' WHERE order_id = ? AND status IN ('reserved', 'accepted')").run(orderId);
+}
 
-module.exports = { router, WORKSHOPS, currentRound, takenPlaces, workshopStatus };
+module.exports = { router, sameNameKey, WORKSHOPS, currentRound, takenPlaces, workshopStatus, PlaceError, reservePlace, confirmPlaces, releasePlaces };

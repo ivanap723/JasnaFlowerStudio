@@ -1,12 +1,13 @@
-// Workshops page: every card with data-workshop="<id>" gets its title and number of places from the server
-// (GET /api/workshops/<id>, the data is in server/workshops.js). Location and fee are written in the HTML.
+// Workshops page: every card with data-workshop="<id>" gets its title, fee and number of places from the server
+// (GET /api/workshops/<id>, the data is in server/workshops.js). The location is written in the HTML.
 document.querySelectorAll("[data-workshop]").forEach(async (card) => {
   try {
     const response = await fetch(`/api/workshops/${card.dataset.workshop}`);
     if (!response.ok) throw new Error();
-    const { title, places } = await response.json();
+    const { title, price, places } = await response.json();
     card.querySelector("[data-workshop-title]").textContent = title;
     card.querySelector("[data-workshop-places]").textContent = places;
+    card.querySelector("[data-workshop-price]").textContent = price;
   } catch {
     card.hidden = true;   // server not reachable: no half-empty card
   }

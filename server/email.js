@@ -21,6 +21,7 @@ function escapeHtml(text) {
 
 // 2026-12-05 -> 05.12.2026.
 function formatDate(isoDate) {
+  if (!isoDate) return "";   // an order with only workshop places has no date
   const [year, month, day] = isoDate.split("-");
   return `${day}.${month}.${year}.`;
 }
@@ -116,19 +117,24 @@ function orderLines(order, id) {
     ["Porudžbina br.", `#${id}`],
   ];
   // The cart: one line per product, then the total.
-  for (const item of order.items) lines.push(["Proizvod", `${item.quantity} × ${item.name} (€${item.price})`]);
+  for (const item of order.items) lines.push([item.workshop_id ? "Radionica" : "Proizvod", `${item.quantity} × ${item.name} (€${item.price})`]);
   lines.push(["Ukupno", `€${order.total}`]);
+  // Who comes to the workshop (can be other people than the buyer).
+  (order.participants || []).forEach((p, i) => lines.push([`Učesnik ${i + 1}`, `${p.name} · ${p.email} · ${p.phone}`]));
+  if (order.workshopFill) lines.push(["Popunjeno mesta", order.workshopFill]);
+  if (order.payment_status === "paid") lines.push(["Plaćanje", "Plaćeno karticom (probno plaćanje)"]);
+  if (order.payment_status === "cod") lines.push(["Plaćanje", `Pouzećem: naplatiti €${order.total} pri preuzimanju / dostavi`]);
   lines.push(
     ["Ime i prezime", order.buyer_name],
     ["Email", order.buyer_email],
-    ["Telefon", order.buyer_phone],
-    ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"]
+    ["Telefon", order.buyer_phone]
   );
+  if (order.delivery !== "radionica") lines.push(["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"]);
   if (order.address) {
     lines.push(["Adresa za dostavu", order.address]);
     lines.push(["Google Maps", mapsLink(order), true]);   // true = shown as a clickable link
   }
-  lines.push(["Željeni datum", formatDate(order.wanted_date)]);
+  if (order.wanted_date) lines.push(["Željeni datum", formatDate(order.wanted_date)]);
   return lines;
 }
 
@@ -144,7 +150,7 @@ async function sendOrderEmail(order, id) {
     }).join("") +
     "</table>"
   );
-  const subject = `Nova porudžbina: ${order.product}`;
+  const subject = `Nova porudžbina #${id}: ${order.product}`;
 
   const to = process.env.ORDER_NOTIFY_EMAIL;
   const entry = { orderId: id, kind: "owner_new_order", recipient: to || "(nije podešeno u .env)", subject, body: text };
@@ -183,19 +189,30 @@ function statusMessage(order, status) {
 
   const messages = {
     pending: {
-      subject: "Primili smo vašu porudžbinu",
+      subject: `Primili smo vašu porudžbinu (#${order.id})`,
       lines: [
         "Hvala vam na porudžbini! Uspešno smo je primili.",
         "",
         `${about}`,
-        `${where}`,
-        `Željeni datum: ${when}`,
+        ...(order.delivery === "radionica" ? [] : [`${where}`, `Željeni datum: ${when}`]),
+        // Everyone signed up for a workshop, with the details typed in the form.
+        ...(order.participants?.length
+          ? ["", "Prijavljene osobe na radionici:", ...order.participants.map((p, i) => `${i + 1}. ${p.name} · ${p.email} · ${p.phone}`)]
+          : []),
+        ...(order.payment_status === "paid" ? ["Plaćanje je uspešno primljeno."] : []),
+        ...(order.payment_status === "cod" ? [
+          "Način plaćanja: pouzećem.",
+          `Iznos za plaćanje: €${order.total}`,
+          `Porudžbinu plaćate gotovinom ${pickup ? "pri preuzimanju" : "kuriru pri isporuci"}${order.items?.some((i) => i.workshop_id) ? " (radionicu na licu mesta)" : ""}. Molimo vas da pripremite tačan iznos.`,
+        ] : []),
         "",
-        "Obavestićemo vas čim porudžbina bude spremna.",
+        // Products: told when ready. Workshop places: told the workshop details. A mixed order gets both.
+        ...(order.delivery !== "radionica" ? ["Obavestićemo vas čim porudžbina bude spremna."] : []),
+        ...(order.participants?.length ? ["Uskoro ćemo vam se javiti sa svim detaljima radionice."] : []),
       ],
     },
     ready: {
-      subject: "Vaša porudžbina je spremna",
+      subject: `Vaša porudžbina je spremna (#${order.id})`,
       lines: [
         `Vaša porudžbina #${order.id} (${order.product}) je spremna!`,
         pickup
@@ -204,7 +221,7 @@ function statusMessage(order, status) {
       ],
     },
     completed: {
-      subject: "Vaša porudžbina je završena",
+      subject: `Vaša porudžbina je završena (#${order.id})`,
       lines: [
         `Vaša porudžbina #${order.id} (${order.product}) je ${pickup ? "preuzeta" : "isporučena"} i time zatvorena.`,
         "",
@@ -213,8 +230,12 @@ function statusMessage(order, status) {
       ],
     },
     cancelled: {
-      subject: "Vaša porudžbina je otkazana",
-      lines: [`Vaša porudžbina #${order.id} (${order.product}) je otkazana.`],
+      subject: `Vaša porudžbina je otkazana (#${order.id})`,
+      lines: [
+        `Vaša porudžbina #${order.id} (${order.product}) je otkazana.`,
+        ...(order.payment_status === "expired" ? ["Porudžbina nije plaćena."] : []),
+        ...(order.payment_status === "refunded" ? ["Uplaćeni iznos vam se vraća."] : []),
+      ],
     },
   };
   return messages[status];

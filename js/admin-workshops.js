@@ -16,10 +16,26 @@ const board = document.getElementById("board");
 
 let workshops = [];
 let dragged = null;   // the workshop being dragged right now
+const openLists = new Set();   // ids of the workshops whose list of people is unfolded (kept when the board is redrawn)
 
 // Can a card go from one lane to another? Popunjena is automatic, so nothing is dragged into it.
 function canMove(from, to) {
   return (WORKSHOP_ACTIONS[from] || []).some(([status]) => status === to);
+}
+
+// The people who applied (bought a place) in the current round, with clickable e-mail and phone.
+function signupsHtml(workshop) {
+  if (!workshop.signups.length) return '<p class="muted">Još nema prijavljenih osoba.</p>';
+  return `<ul class="signup-list">${workshop.signups.map((person) => `
+    <li>
+      <div class="signup-info">
+      <strong>${escapeHtml(person.name)}</strong>${person.status === "reserved" ? ' <span class="order-status pay-unpaid">Čeka plaćanje</span>' : ""}<br>
+      <a href="mailto:${escapeHtml(person.email)}">${escapeHtml(person.email)}</a><br>
+      <a href="tel:${escapeHtml(person.phone)}">${escapeHtml(person.phone)}</a><br>
+      <span class="muted">Porudžbina #${person.order_id}</span>
+      </div>
+      <button class="button signup-remove" type="button" data-remove-signup="${person.id}" data-name="${escapeHtml(person.name)}">Ukloni sa liste</button>
+    </li>`).join("")}</ul>`;
 }
 
 function workshopHtml(workshop) {
@@ -33,13 +49,17 @@ function workshopHtml(workshop) {
       `<button class="button" type="button" data-id="${escapeHtml(workshop.id)}" data-status="${newStatus}">${text}</button>`)
     .join("");
 
+  const open = openLists.has(workshop.id);
+  const toggle = `<button class="button" type="button" data-toggle="${escapeHtml(workshop.id)}" aria-expanded="${open}">${open ? "Sakrij prijavljene osobe" : "Pogledaj prijavljene osobe"} (${workshop.signups.length})</button>`;
+
   return `
-    <article class="card order-card workshop-card-${workshop.status}" data-id="${escapeHtml(workshop.id)}" draggable="true">
+    <article class="card order-card workshop-card workshop-card-${workshop.status}" data-id="${escapeHtml(workshop.id)}" draggable="true">
       <h4 class="card-title">${escapeHtml(workshop.title)}</h4>
       <dl class="order-info">
         ${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}
       </dl>
-      <div class="button-row">${buttons}</div>
+      <div class="button-row">${toggle}${buttons}</div>
+      ${open ? signupsHtml(workshop) : ""}
     </article>`;
 }
 
@@ -73,7 +93,32 @@ async function changeStatus(id, newStatus) {
   loadWorkshops().catch(() => {});
 }
 
+// Removes one person who cancelled: her place is freed and she is e-mailed (server/admin.js).
+async function removeSignup(id, name) {
+  if (!confirm(`Ukloniti osobu ${name} sa liste? Dobiće email da je prijava otkazana, a ako je porudžbina plaćena karticom, vraća se kotizacija za tu osobu.`)) return;
+  showAdminMessage("Čuvanje…", "info");
+  try {
+    const result = await adminRequest(`/api/admin/workshops/signups/${encodeURIComponent(id)}`, "DELETE");
+    showAdminMessage(`Osoba je uklonjena, mesto je slobodno i poslat joj je email.${result.refund > 0 ? ` Vraćeno na karticu: €${result.refund}.` : ""}`, "ok");
+  } catch (error) {
+    showAdminMessage(error.message, "error");
+  }
+  loadWorkshops().catch(() => {});   // the places taken are counted again
+}
+
 board.addEventListener("click", (e) => {
+  const removeButton = e.target.closest("button[data-remove-signup]");
+  if (removeButton) {
+    removeSignup(removeButton.dataset.removeSignup, removeButton.dataset.name);
+    return;
+  }
+  const toggle = e.target.closest("button[data-toggle]");
+  if (toggle) {
+    const id = toggle.dataset.toggle;
+    if (!openLists.delete(id)) openLists.add(id);   // unfold / fold the list, no need to ask the server again
+    renderWorkshops();
+    return;
+  }
   const button = e.target.closest("button[data-status]");
   if (button) changeStatus(button.dataset.id, button.dataset.status);
 });

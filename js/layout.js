@@ -5,6 +5,8 @@ const SITE_NAME = "Jasna Flower Studio";   // also STUDIO_NAME in server/config.
 // The cart lives in this browser (localStorage) as [{ id, quantity }]. The menu shows how many pieces it holds;
 // js/cart.js (add / change / remove) calls updateCartCount() after every change.
 const CART_KEY = "jasna-cart";
+// An order that waits for its card payment: { reference, url }. The cart is kept until the payment succeeds.
+const PENDING_PAYMENT_KEY = "jasna-pending-payment";
 function cartPieces() {
   try {
     const cart = JSON.parse(localStorage.getItem(CART_KEY));
@@ -50,8 +52,8 @@ function renderHeader() {
       <h1 class="site-title">${SITE_NAME}</h1>
       <nav class="menu-bar" aria-label="Main">
         <ul class="menu-links">${renderMenuLinks()}</ul>
-        <form class="search-form" role="search" action="products.html" method="get">
-          <input type="search" name="q" aria-label="Pretraga proizvoda" placeholder="Pretraga…">
+        <form class="search-form" role="search" action="search.html" method="get">
+          <input type="search" name="q" aria-label="Pretraga sajta" placeholder="Pretraga…">
           <button class="button" type="submit">Pretraži</button>
         </form>
       </nav>

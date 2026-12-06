@@ -62,7 +62,7 @@ db.exec(`
     name        TEXT NOT NULL,
     email       TEXT NOT NULL,
     phone       TEXT NOT NULL,
-    status      TEXT NOT NULL,        -- 'accepted' (took a place) or 'full' (no places were left)
+    status      TEXT NOT NULL,        -- 'accepted' (paid, took a place), 'reserved' (held while the order is being paid), 'cancelled' (order cancelled or not paid: place free again) or 'full' (old: no places were left)
     round       INTEGER NOT NULL DEFAULT 1,   -- the workshop's round when the person applied; only the current round counts
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP   -- UTC
   );
@@ -98,6 +98,29 @@ db.exec(`
 // A database created before products were editable: orders remember which product they were for (to give the stock back).
 if (!db.prepare("PRAGMA table_info(orders)").all().some((column) => column.name === "product_id")) {
   db.exec("ALTER TABLE orders ADD COLUMN product_id INTEGER");
+}
+
+// A database created before workshops could be bought in the cart: order lines may be workshop places,
+// and a signup remembers the order it belongs to.
+if (!db.prepare("PRAGMA table_info(order_items)").all().some((column) => column.name === "workshop_id")) {
+  db.exec("ALTER TABLE order_items ADD COLUMN workshop_id TEXT");   // set for a workshop place (product_id is then NULL)
+}
+if (!db.prepare("PRAGMA table_info(workshop_signups)").all().some((column) => column.name === "order_id")) {
+  db.exec("ALTER TABLE workshop_signups ADD COLUMN order_id INTEGER");   // the order that bought the place
+}
+
+// A database created before online payment existed: orders get a payment status. Old orders get 'none' (no online payment).
+if (!db.prepare("PRAGMA table_info(orders)").all().some((column) => column.name === "payment_status")) {
+  db.exec(`
+    ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'none';  -- 'none' (old order), 'unpaid', 'failed' (card declined, can retry), 'paid', 'expired' (not paid in time, cancelled), 'refunded'
+    ALTER TABLE orders ADD COLUMN payment_reference TEXT;                       -- secret code that identifies the payment (in the payment page address)
+    ALTER TABLE orders ADD COLUMN paid_at TEXT;                                 -- when it was paid (UTC)
+  `);
+}
+
+// A database created before part of an order could be refunded (a workshop person removed from the list).
+if (!db.prepare("PRAGMA table_info(orders)").all().some((column) => column.name === "refunded_amount")) {
+  db.exec("ALTER TABLE orders ADD COLUMN refunded_amount REAL NOT NULL DEFAULT 0");   // euros already given back to the buyer's card
 }
 
 module.exports = db;

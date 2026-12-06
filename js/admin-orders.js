@@ -1,6 +1,11 @@
 // Admin page "Porudžbine": a kanban board. Every order is a card in the lane of its status;
 // drag a card to another lane (or use its buttons) to change the status.
 const STATUS_LABELS = { pending: "Poručeno", ready: "Spremna", completed: "Dostavljena", cancelled: "Otkazana" };
+// How the payment of an order is shown on its card (see server/payment.js). Old orders have no online payment.
+const PAYMENT_LABELS = {
+  none: "Bez online plaćanja", unpaid: "Čeka plaćanje", failed: "Kartica odbijena", paid: "Plaćeno", cod: "Plaća se pouzećem / lično",
+  expired: "Nije plaćeno (otkazano)", refunded: "Uplata vraćena",
+};
 const LANES = ["pending", "ready", "completed", "cancelled"];   // left to right
 
 // Buttons shown for each status: [new status, button text]. Mirrors ALLOWED_STATUS_CHANGES in server/admin.js.
@@ -16,9 +21,17 @@ const board = document.getElementById("board");
 let orders = [];
 let dragged = null;      // the order being dragged right now
 
-// Can an order go from one status to another? (the server checks again)
-function canMove(from, to) {
-  return (STATUS_ACTIONS[from] || []).some(([status]) => status === to);
+// The buttons an order has. An order that is not paid yet cannot be marked as ready.
+function actionsOf(order) {
+  const unpaid = ["unpaid", "failed"].includes(order.payment_status);
+  // An order with only workshop places is finished once paid, but it can still be cancelled (refund, the place is free again).
+  if (order.delivery === "radionica" && order.status === "completed") return [["cancelled", "Otkaži (vrati uplatu)"]];
+  return (STATUS_ACTIONS[order.status] || []).filter(([status]) => !(unpaid && status === "ready"));
+}
+
+// Can an order go to another status? (the server checks again)
+function canMove(order, to) {
+  return actionsOf(order).some(([status]) => status === to);
 }
 
 // 2026-12-05 -> 05.12.2026.
@@ -30,20 +43,25 @@ function formatDate(isoDate) {
 function orderHtml(order) {
   const rows = [
     // Only orders from before products became plain have colors and a base.
-    order.items.length ? ["Proizvodi", order.items.map((i) => `${i.quantity} × ${escapeHtml(i.name)} (€${i.price})`).join("<br>")] : null,
+    order.items.length ? ["Stavke", order.items.map((i) => `${i.workshop_id ? "Radionica: " : ""}${i.quantity} × ${escapeHtml(i.name)} (€${i.price})`).join("<br>")] : null,
     order.items.length ? ["Ukupno", `€${Math.round(order.total * 100) / 100}`] : null,
     order.colors ? ["Boje detalja", escapeHtml(order.colors.split(",").join(", "))] : null,
     order.base ? ["Osnova", escapeHtml(order.base)] : null,
+    ["Status", escapeHtml(STATUS_LABELS[order.status] || order.status)],
+    ["Način plaćanja", order.payment_status === "none" ? "—" : order.payment_status === "cod" ? "Pouzećem / lično" : "Karticom"],
+    ["Plaćanje", `<span class="order-status pay-${order.payment_status}">${escapeHtml(PAYMENT_LABELS[order.payment_status] || order.payment_status)}</span>`],
+    order.paid_at ? ["Plaćeno u", formatUtcTime(order.paid_at)] : null,
+    order.refunded_amount > 0 ? ["Vraćeno na karticu", `€${order.refunded_amount}`] : null,
     ["Kupac", escapeHtml(order.buyer_name)],
     ["Email", `<a href="mailto:${escapeHtml(order.buyer_email)}">${escapeHtml(order.buyer_email)}</a>`],
     ["Telefon", `<a href="tel:${escapeHtml(order.buyer_phone)}">${escapeHtml(order.buyer_phone)}</a>`],
-    ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : "Lično preuzimanje"],
+    ["Preuzimanje / dostava", order.delivery === "dostava" ? "Dostava" : order.delivery === "radionica" ? "Samo radionica (bez preuzimanja)" : "Lično preuzimanje"],
     order.address ? ["Adresa", `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}" target="_blank" rel="noopener">${escapeHtml(order.address)}</a>`] : null,
-    ["Željeni datum", formatDate(order.wanted_date)],
+    order.wanted_date ? ["Željeni datum", formatDate(order.wanted_date)] : null,
     ["Poručeno", formatUtcTime(order.created_at)],
   ].filter(Boolean);
 
-  const actions = STATUS_ACTIONS[order.status] || [];
+  const actions = actionsOf(order);
   const buttons = actions
     .map(([newStatus, text]) =>
       `<button class="button" type="button" data-id="${order.id}" data-status="${newStatus}">${text}</button>`)
@@ -60,9 +78,43 @@ function orderHtml(order) {
     </article>`;
 }
 
+// ---- Filters: a search text, "Sadrži" (an order that contains a certain product or workshop) and "Plaćanje" (the payment tag) ----
+const searchFilter = document.getElementById("search-filter");
+const itemFilter = document.getElementById("item-filter");
+const paymentFilter = document.getElementById("payment-filter");
+// "Plaćanje" lists the same tags as the cards show (PAYMENT_LABELS).
+paymentFilter.innerHTML += Object.entries(PAYMENT_LABELS).map(([status, label]) => `<option value="${status}">${label}</option>`).join("");
+
+// Lower case without accents (č = c, đ = d), so "cvece" finds "Cveće".
+function plain(text) {
+  return String(text ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function orderMatches(order) {
+  if (itemFilter.value && !order.items.some((item) => item.name === itemFilter.value)) return false;
+  if (paymentFilter.value && order.payment_status !== paymentFilter.value) return false;
+  const term = plain(searchFilter.value.trim());
+  if (!term) return true;
+  const text = [order.id, order.product, order.buyer_name, order.buyer_email, order.buyer_phone, order.address, order.colors, order.base,
+    ...order.items.map((item) => item.name)].map(plain).join(" ");
+  return text.includes(term);
+}
+
+// Fills "Sadrži" with every product and workshop found in the orders (keeps the current choice if it is still there).
+function fillItemFilter() {
+  const names = (isWorkshop) => [...new Set(orders.flatMap((order) => order.items).filter((item) => !!item.workshop_id === isWorkshop).map((item) => item.name))]
+    .sort((a, b) => a.localeCompare(b, "sr"));
+  const group = (label, list) => (list.length ? `<optgroup label="${label}">${list.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}</optgroup>` : "");
+  const chosen = itemFilter.value;
+  itemFilter.innerHTML = `<option value="">Sve</option>${group("Proizvodi", names(false))}${group("Radionice", names(true))}`;
+  itemFilter.value = chosen;   // stays "" (Sve) when the chosen item is no longer in any order
+}
+
 function renderOrders() {
+  const shown = orders.filter(orderMatches);
+  document.getElementById("filter-info").textContent = shown.length < orders.length ? `Prikazano ${shown.length} od ${orders.length} porudžbina.` : "";
   board.innerHTML = LANES.map((status) => {
-    const inLane = orders.filter((order) => order.status === status);
+    const inLane = shown.filter((order) => order.status === status);
     return `
       <section class="lane lane-${status}" data-status="${status}" aria-label="${STATUS_LABELS[status]}">
         <h3 class="lane-title">${STATUS_LABELS[status]} <span class="lane-count">${inLane.length}</span></h3>
@@ -73,12 +125,13 @@ function renderOrders() {
 
 async function loadOrders() {
   orders = await adminRequest("/api/admin/orders");
+  fillItemFilter();
   renderOrders();
 }
 
 // Saves a new status, then redraws the board with what the server has now.
 async function changeStatus(id, newStatus) {
-  if (newStatus === "cancelled" && !confirm("Otkazati porudžbinu? Proizvod se vraća na stanje.")) return;
+  if (newStatus === "cancelled" && !confirm("Otkazati porudžbinu? Proizvodi se vraćaju na stanje, mesta na radionici se oslobađaju, a plaćena porudžbina se vraća.")) return;
 
   showAdminMessage("Čuvanje…", "info");
   try {
@@ -96,6 +149,10 @@ async function changeStatus(id, newStatus) {
   loadOrders().catch(() => {});   // always show what the server has now
 }
 
+searchFilter.addEventListener("input", renderOrders);
+itemFilter.addEventListener("change", renderOrders);
+paymentFilter.addEventListener("change", renderOrders);
+
 // Buttons on the cards (one listener for the whole board; also the way to move cards on a touch screen).
 board.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-status]");
@@ -112,7 +169,7 @@ board.addEventListener("dragstart", (e) => {
 });
 board.addEventListener("dragover", (e) => {
   const lane = e.target.closest(".lane");
-  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  if (!dragged || !lane || !canMove(dragged, lane.dataset.status)) return;
   e.preventDefault();   // tells the browser this lane accepts the card
   lane.classList.add("lane-drop");
 });
@@ -122,7 +179,7 @@ board.addEventListener("dragleave", (e) => {
 });
 board.addEventListener("drop", (e) => {
   const lane = e.target.closest(".lane");
-  if (!dragged || !lane || !canMove(dragged.status, lane.dataset.status)) return;
+  if (!dragged || !lane || !canMove(dragged, lane.dataset.status)) return;
   e.preventDefault();
   const order = dragged;
   dragged = null;

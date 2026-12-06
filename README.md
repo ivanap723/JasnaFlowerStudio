@@ -1,0 +1,153 @@
+# Jasna Flower Studio
+
+Portfolio and online store for a flower studio. Visitors browse the gallery and services, put products in a cart, order and pay (currently a **test** payment), buy places in workshops and write to the studio. The owner runs everything from a password-protected admin area.
+
+The site is in Serbian (Latin script). The code and the documentation are in English.
+
+The goal of the code is to stay **simple and readable**, so the owner can keep extending it (real payments, more pages). There is **no build step** and no front-end framework.
+
+## Contents
+- [Features](#features)
+- [Technologies](#technologies)
+- [Getting started](#getting-started)
+- [Project structure](#project-structure)
+- [How it works](#how-it-works)
+- [Protections](#protections)
+- [Design](#design)
+- [Going live](#going-live)
+- [Known limits and next steps](#known-limits-and-next-steps)
+
+## Features
+**For visitors**
+- Home page, photo gallery (carousels and a full-size viewer), services and workshops pages.
+- Products page with search; sold-out products are marked "Rasprodato".
+- Cart kept in the browser, holding products and workshop places, then one order and one payment for everything: buyer details, and for products pickup or delivery (with an address search) and a wanted date at least 48 hours ahead.
+- Card payment page (test mode) with a 5-minute countdown.
+- Workshops with a limited number of places, bought through the cart, and a contact form that e-mails the studio.
+
+**For the owner (admin, password protected)**
+- Orders as a kanban board (drag cards between Poručeno, Spremna, Dostavljena, Otkazana); each card shows the order status and the payment status.
+- Order filters: a text search, "contains this product or workshop" and the payment status.
+- Workshop board (Aktivna, Popunjena, Završena), with the list of people who bought a place (name, e-mail, phone).
+- Products: add, edit, hide, stock, photo upload (shrunk in the browser).
+- E-mail logs: order e-mails, workshop e-mails, messages from the contact form.
+
+## Technologies
+| Part | Technology |
+|------|------------|
+| Front end | Plain HTML, CSS and JavaScript (no framework, no bundler) |
+| Back end | Node.js with [Express](https://expressjs.com) 5 |
+| Database | SQLite through Node's built-in `node:sqlite` (one file, nothing to install) |
+| E-mail | [Resend](https://resend.com) (HTTP API) |
+| Address search | [Nominatim](https://nominatim.org) (OpenStreetMap), one search per button click |
+| Fonts | Google Fonts |
+
+Only one npm dependency: `express`. Needs a recent Node.js (developed on Node 24).
+
+## Getting started
+```bash
+npm install
+npm start
+```
+Open http://localhost:3000 (it forwards to `pages/index.html`). Restart the server after changing server code or `.env`.
+
+Create a `.env` file in the project root (it is never committed):
+
+| Variable | What it is for |
+|----------|----------------|
+| `ADMIN_PASSWORD` | Admin login (user `admin`). Without it the admin stays locked. |
+| `RESEND_API_KEY` | E-mails through Resend. |
+| `ORDER_NOTIFY_EMAIL` | Where "new order" and contact-form e-mails to the owner go. |
+| `BUYER_EMAIL_FROM` | Sender for buyer e-mails (needs a verified Resend domain). While it is missing, buyer e-mails are only written to the e-mail log as "mock". |
+
+The admin pages are at `/pages/admin-orders.html` and the other `admin-*.html` pages. Add products there first: the product list starts empty.
+
+All settings you may want to change (port, 48 h minimum, payment time limit, limits, e-mail look) are in `server/config.js`.
+
+## Project structure
+```
+pages/     HTML pages (public, detail pages, admin pages)
+css/       tokens.css (colors, fonts, sizes: change the look here first), base.css, layout.css, one file per page type
+js/        one small script per job (layout, cart, forms, admin pages, ...)
+images/    gallery/, arrangement.png, logo.png, products/ (uploaded photos)
+server/    Express app, database, API, e-mails, payment
+specs/     one design handoff spec per page
+CLAUDE.md  detailed notes on every file and rule (for the owner and AI assistants)
+```
+
+Server files:
+
+| File | Job |
+|------|-----|
+| `server.js` | Express app, public API, order creation, serves the website files |
+| `config.js` | Every setting in one place |
+| `db.js` | Creates the SQLite tables and adds new columns to older databases |
+| `products.js` | Product list API and the helpers the admin uses |
+| `payment.js` | Test payment gateway, payment status, cancelling unpaid orders |
+| `admin.js` | Admin login and the `/api/admin/*` routes |
+| `email.js`, `workshop-email.js` | E-mails and the e-mail log |
+| `workshops.js` | Workshops (title, fee, places) and the helpers that hold, confirm and free a place |
+| `contact.js`, `validation.js` | Contact form and the shared input checks |
+
+## How it works
+### Orders
+1. The buyer fills the cart page. The server **checks everything again** (products, amounts, stock, details, date 48 h ahead). The browser is never trusted.
+2. In one database transaction the server saves the order as `pending` / payment `unpaid` and subtracts the stock, so an order can never exist without its stock being used. Name and price of each product are copied into `order_items`, so later edits do not change old orders.
+3. The buyer is sent to the payment page. After a successful payment the order is `paid` and the owner and the buyer get their e-mails.
+4. The owner moves the order: `pending` <-> `ready` -> `completed`, or `cancelled` (gives the stock back, refunds a paid order). Each change e-mails the buyer.
+
+### Payment (test mode)
+`server/payment.js` is a **fake gateway** built like a real one: create a payment, send the buyer to a payment page, charge the card, mark the order paid. Nothing is really charged.
+
+| Payment status | Meaning |
+|----------------|---------|
+| `unpaid` | Waiting for the payment |
+| `failed` | Card declined (the buyer may retry) |
+| `paid` | Paid |
+| `expired` | Not paid within 5 minutes: order cancelled, stock returned |
+| `refunded` | A paid order was cancelled |
+| `none` | Old orders from before online payment |
+
+An unpaid order cannot be marked as ready. Test cards: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` is declined.
+
+To use a real provider, replace `createPayment` and `chargeCard` in `server/payment.js`.
+
+### Workshops
+Title, fee and number of places live only in `WORKSHOPS` in `server/workshops.js`. A place is bought through the cart like a product, and can be mixed with products in one order: the order **holds** the place while it is being paid (so two buyers cannot get the last one), payment confirms it and sends the workshop e-mails, and not paying within 5 minutes or cancelling the order frees it. An order with only workshop places has nothing to deliver, so it is finished as soon as it is paid (the owner can still cancel it to refund). The admin can mark a workshop finished or reopen it, which starts a new round.
+
+### Data
+- `server/data.db` (SQLite): products, orders and items, workshop signups and state, the e-mail log. Created automatically on the first start.
+- `images/products/`: product photos uploaded in the admin. The database stores only the file name, so **back up both together**.
+
+## Protections
+- **Input is never trusted:** every form is validated again on the server (`server/validation.js`, order checks in `server/server.js`); text is trimmed and cut to a maximum length.
+- **SQL injection:** all queries use parameters (`?`), never text glued into SQL.
+- **XSS:** text typed by visitors is escaped before it goes into HTML pages or e-mails (`escapeHtml`).
+- **Only the website folders are public:** just `pages/`, `css/`, `js/` and `images/` are served. The database, the code and `.env` are never reachable.
+- **Admin login:** HTTP Basic, password compared in constant time, 5 wrong passwords block that IP address for 15 minutes. Admin pages and `/api/admin/*` all need the login.
+- **Contact form:** at most 5 messages per visitor per 10 minutes.
+- **Stock safety:** orders and cancellations run in database transactions; stock cannot go below zero or be sold twice.
+- **Payment:** the secret reference in the payment page address is the only key and is not guessable (128 bits). The page shows only order number, total and status. Card data is never saved or logged. The link is not passed to other sites (`no-referrer`), payment answers are not cached (`no-store`), and after 5 wrong or declined cards the payment is locked until the order expires.
+- **Photos:** only JPEG, at most 5 MB, saved under a name chosen by the server.
+- **Secrets:** passwords and API keys are only in `.env`, which is not in git. The database and uploaded photos are not in git either.
+
+## Design
+- Dark green background on every page, cursive headings, elegant serif body text.
+- Colors, fonts, sizes and spacing are tokens in `css/tokens.css`; other CSS uses them instead of hard-coded values.
+- Responsive for phones, tablets and desktops; works in current Chrome, Firefox, Safari and Edge.
+- Animations (glitter that follows the cursor, the shining title) respect `prefers-reduced-motion`.
+- One handoff spec per page is in `specs/`.
+
+## Going live
+- **HTTPS** is required (a host with automatic HTTPS, Caddy or nginx with certbot in front of the app, or Cloudflare "Full (strict)"), and a domain name. Then set `app.set("trust proxy", 1)` in `server/server.js`, redirect http to https and add an HSTS header. Without `trust proxy`, every visitor looks like the proxy and the login lockout would hit everyone.
+- Keep `server/data.db` and `images/products/` on a **persistent disk** and back them up together.
+- Set the `.env` values in the host's settings, never in git.
+- Replace the fake payment gateway with a real provider (needs a registered business), and add company details, terms and a return policy to the site.
+- Verify a domain in Resend and set `BUYER_EMAIL_FROM`.
+
+## Known limits and next steps
+- The payment is a test gateway only.
+- Buyer e-mails are not really sent until a domain is verified in Resend.
+- A buyer who leaves the payment page cannot resume that payment (a payment link in the e-mail would fix it); an unpaid order is cancelled after 5 minutes.
+- Gallery photo descriptions (alt text) are generic.
+- The admin login needs HTTPS when the site is online.

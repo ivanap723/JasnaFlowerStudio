@@ -5,7 +5,9 @@ const crypto = require("crypto");
 const db = require("./db");
 const { sendOrderStatusEmail } = require("./email");
 const { validateProduct, deleteImageFile, saveImageFile } = require("./products");
-const { WORKSHOPS, currentRound, takenPlaces, workshopStatus } = require("./workshops");
+const { sendCancellationEmail } = require("./workshop-email");
+const { refundCard } = require("./payment");
+const { WORKSHOPS, currentRound, takenPlaces, workshopStatus, releasePlaces } = require("./workshops");
 
 // Order status flow. Cancelled and completed are final.
 //   pending (Poručeno) <-> ready (Spremna) -> completed (Dostavljena)
@@ -70,7 +72,7 @@ router.use(
 
 // GET /api/admin/orders -> all orders, newest first, each with its items (the cart) and total.
 router.get("/api/admin/orders", (req, res) => {
-  const itemsOf = db.prepare("SELECT name, price, quantity FROM order_items WHERE order_id = ? ORDER BY id");
+  const itemsOf = db.prepare("SELECT name, price, quantity, workshop_id FROM order_items WHERE order_id = ? ORDER BY id");
   res.json(db.prepare("SELECT * FROM orders ORDER BY id DESC").all().map((order) => {
     const items = itemsOf.all(order.id);
     return { ...order, items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0) };
@@ -83,6 +85,7 @@ router.put("/api/admin/orders/:id/status", async (req, res) => {
   const newStatus = req.body?.status;
 
   let movedBack = false;
+  let alreadyTold = false;   // every workshop person of the order was removed (and e-mailed) one by one before
   db.exec("BEGIN IMMEDIATE");
   try {
     const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(id);
@@ -90,20 +93,45 @@ router.put("/api/admin/orders/:id/status", async (req, res) => {
       db.exec("ROLLBACK");
       return res.status(404).json({ error: "Porudžbina ne postoji." });
     }
-    if (!(ALLOWED_STATUS_CHANGES[order.status] || []).includes(newStatus)) {
+    // A finished order with only workshop places can still be cancelled (to refund it and free the place).
+    const allowed = order.delivery === "radionica" && order.status === "completed" ? ["cancelled"] : ALLOWED_STATUS_CHANGES[order.status] || [];
+    if (!allowed.includes(newStatus)) {
       db.exec("ROLLBACK");
       return res.status(400).json({ error: "Ova promena statusa nije dozvoljena." });
+    }
+
+    // An order that is not paid yet cannot be prepared (it is cancelled by itself if the buyer does not pay in time).
+    if (newStatus === "ready" && ["unpaid", "failed"].includes(order.payment_status)) {
+      db.exec("ROLLBACK");
+      return res.status(400).json({ error: "Porudžbina još nije plaćena." });
     }
 
     db.prepare("UPDATE orders SET status = ? WHERE id = ?").run(newStatus, id);
     movedBack = order.status === "ready" && newStatus === "pending";   // a correction: the buyer is not told
 
     if (newStatus === "cancelled") {
-      // Give back what the order used up (nothing happens for products that were deleted since, or for old color/base orders).
+      const places = db.prepare("SELECT status FROM workshop_signups WHERE order_id = ?").all(id);
+      alreadyTold = order.delivery === "radionica" && places.length > 0 && places.every((place) => place.status === "cancelled");
+      releasePlaces(id);   // workshop places held or taken by the order are free again
+      // Give back what the order used up (nothing happens for products that were deleted since, for workshop places, or for old color/base orders).
       const giveBack = db.prepare("UPDATE products SET quantity = quantity + ? WHERE id = ?");
       for (const item of db.prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?").all(id)) {
         giveBack.run(item.quantity, item.product_id);
       }
+      // A paid order that is cancelled is refunded (with a real gateway, the refund request would be sent here).
+      // Only what was not already given back: places removed one by one on the workshop board were refunded then.
+      if (order.payment_status === "paid") {
+        const total = db.prepare("SELECT COALESCE(SUM(price * quantity), 0) AS total FROM order_items WHERE order_id = ?").get(id).total;
+        const remaining = Math.round((total - order.refunded_amount) * 100) / 100;
+        try {
+          if (remaining > 0) refundCard(order, remaining);
+        } catch (err) {
+          db.exec("ROLLBACK");
+          return res.status(502).json({ error: `Povraćaj novca nije uspeo: ${err.message}. Porudžbina nije otkazana.` });
+        }
+        db.prepare("UPDATE orders SET payment_status = 'refunded', refunded_amount = ? WHERE id = ?").run(Math.max(total, order.refunded_amount), id);
+      }
+      else if (["unpaid", "failed"].includes(order.payment_status)) db.prepare("UPDATE orders SET payment_status = 'expired' WHERE id = ?").run(id);
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -111,11 +139,11 @@ router.put("/api/admin/orders/:id/status", async (req, res) => {
     throw err;
   }
 
-  // Tell the buyer about the new status. The status is already saved; if the email fails we say so,
+  // Tell the buyer about the new status (not for a correction, and not when removing the workshop people already e-mailed them about the cancellation and refund). The status is already saved; if the email fails we say so,
   // but the status stays changed. email is "sent", "mock" (pretend mode), "failed" or "none" (moved back, no email).
   let email;
   try {
-    email = movedBack ? "none" : await sendOrderStatusEmail(db.prepare("SELECT * FROM orders WHERE id = ?").get(id), newStatus);
+    email = movedBack || alreadyTold ? "none" : await sendOrderStatusEmail(db.prepare("SELECT * FROM orders WHERE id = ?").get(id), newStatus);
   } catch (err) {
     console.error(`Order #${id}: ${newStatus}-email not sent. ${err.message}`);
     email = "failed";
@@ -123,9 +151,13 @@ router.put("/api/admin/orders/:id/status", async (req, res) => {
   res.json({ id, status: newStatus, email });
 });
 
-// GET /api/admin/workshops -> every workshop with its places and its lane: active, full or finished.
+// GET /api/admin/workshops -> every workshop with its places, its lane (active, full or finished) and the people who applied.
 router.get("/api/admin/workshops", (req, res) => {
   const countTries = db.prepare("SELECT COUNT(*) AS n FROM workshop_signups WHERE workshop_id = ? AND round = ? AND status = 'full'");
+  // The people who bought a place in the current round: paid ('accepted') and still being paid ('reserved').
+  const signupsOf = db.prepare(
+    "SELECT id, name, email, phone, status, order_id FROM workshop_signups WHERE workshop_id = ? AND round = ? AND status IN ('accepted', 'reserved') ORDER BY id"
+  );
   res.json(Object.entries(WORKSHOPS).map(([id, workshop]) => ({
     id,
     title: workshop.title,
@@ -133,7 +165,34 @@ router.get("/api/admin/workshops", (req, res) => {
     taken: takenPlaces(id),
     full_tries: countTries.get(id, currentRound(id)).n,   // people who tried to apply when no places were left (this round)
     status: workshopStatus(id),
+    signups: signupsOf.all(id, currentRound(id)),
   })));
+});
+
+// DELETE /api/admin/workshops/signups/<signup id> -> removes one person from the list of applied people (she cancelled):
+// her place is free again and she gets an e-mail. Her order stays as it is (a refund is up to you).
+router.delete("/api/admin/workshops/signups/:signupId", (req, res) => {
+  const signup = db.prepare("SELECT * FROM workshop_signups WHERE id = ? AND status IN ('accepted', 'reserved')").get(Number(req.params.signupId));
+  if (!signup || !Object.hasOwn(WORKSHOPS, signup.workshop_id)) return res.status(404).json({ error: "Prijava ne postoji ili je već otkazana." });
+  // Paid by card: the workshop price of this one person goes back to the card (nothing for pay-in-person orders).
+  let refund = 0;
+  const order = signup.order_id ? db.prepare("SELECT * FROM orders WHERE id = ?").get(signup.order_id) : null;
+  if (order && order.payment_status === "paid") {
+    const item = db.prepare("SELECT price FROM order_items WHERE order_id = ? AND workshop_id = ?").get(order.id, signup.workshop_id);
+    if (item) refund = item.price;
+    try {
+      if (refund > 0) refundCard(order, refund);
+    } catch (err) {
+      return res.status(502).json({ error: `Povraćaj novca nije uspeo: ${err.message}. Osoba nije uklonjena.` });
+    }
+  }
+  db.exec("BEGIN IMMEDIATE");
+  db.prepare("UPDATE workshop_signups SET status = 'cancelled' WHERE id = ?").run(signup.id);
+  if (refund > 0) db.prepare("UPDATE orders SET refunded_amount = refunded_amount + ? WHERE id = ?").run(refund, order.id);
+  db.exec("COMMIT");
+  sendCancellationEmail({ workshopId: signup.workshop_id, workshop: WORKSHOPS[signup.workshop_id], person: signup, refund })
+    .catch((err) => console.error(`Signup #${signup.id}: e-mail not sent. ${err.message}`));
+  res.json({ id: signup.id, refund, taken: takenPlaces(signup.workshop_id), status: workshopStatus(signup.workshop_id) });
 });
 
 // PUT /api/admin/workshops/napravi-ikebanu/status  { "status": "finished" }  or  { "status": "active" }

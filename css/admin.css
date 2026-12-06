@@ -58,6 +58,7 @@
 /* Orders: kanban board across the whole page (one lane per status). */
 .container-wide { max-width: none; }                  /* the board uses the full width of the page */
 .board-hint { margin: 0 0 var(--space-md); }
+.order-filters { margin-bottom: var(--space-md); }
 .board { display: grid; gap: var(--space-md); grid-template-columns: 1fr; align-items: start; }
 @media (min-width: 700px) { .board { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1100px) { .board { grid-template-columns: repeat(4, 1fr); } }
@@ -96,6 +97,18 @@
 .order-card .card-title { margin: 0; font-family: var(--font-menu); font-size: 1.1rem; }
 .order-card .button-row { gap: var(--space-sm); margin-top: var(--space-sm); }
 .order-card .button { padding: var(--space-sm) var(--space-md); font-size: 0.95rem; }
+/* Order and workshop cards: the buttons are small and stay side by side (their text wraps inside if the lane is narrow). */
+.order-card .button-row { flex-wrap: nowrap; }
+.order-card .button-row > .button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-align: center;
+}
 
 .order-info { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-xs) var(--space-md); margin: 0; font-size: 0.95rem; }
 .order-info dt { color: var(--color-text-muted); }
@@ -114,6 +127,28 @@
 .workshop-card-finished { background: rgba(150, 190, 230, 0.18); border-color: rgba(150, 190, 230, 0.55); }    /* Završena: blue */
 .order-card-cancelled { background: rgba(229, 154, 154, 0.18); border-color: rgba(229, 154, 154, 0.55); }   /* Otkazana: red */
 .order-info dd { margin: 0; }
+/* Workshop board: the people who applied (unfolded by "Pogledaj prijavljene osobe"). */
+.signup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); font-size: 0.95rem; }
+.signup-list li { padding-top: var(--space-sm); border-top: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-sm); }
+.signup-info { min-width: 0; overflow-wrap: anywhere; }   /* long e-mails wrap instead of pushing the button out */
+/* Red button, same size as the other card buttons (overrides the pink .button colors). */
+.order-card .signup-remove {
+  flex: none;
+  min-height: 36px;                  /* same size as the other buttons on the cards */
+  padding: var(--space-xs) var(--space-sm);
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  line-height: 1.2;
+  background: linear-gradient(180deg, #f0b0b0 0%, #d96a6a 100%);
+  box-shadow: none;
+}
+.order-card .signup-remove:hover, .order-card .signup-remove:active { box-shadow: none; }
+/* Payment tag on the order cards (uses the small .order-status tag). */
+.pay-paid { color: #9fd9a8; }
+.pay-unpaid, .pay-cod { color: #f0d58a; }
+.pay-failed, .pay-expired { color: #e59a9a; }
+.pay-refunded { color: #a9c9ea; }
+.pay-none { color: var(--color-text-muted); }
 
 /* Email log */
 .admin-list { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); }

@@ -28,9 +28,9 @@ a { color: var(--color-accent); }
 }
 
 .container {
-  max-width: var(--content-width);
-  margin: 0 auto;
-  padding: var(--space-lg) var(--space-md);
+  /* full page width, left to right; same side space as the page title (.page-header) */
+  margin: 0;
+  padding: var(--space-lg);
 }
 
 .page-title {
@@ -45,9 +45,9 @@ a { color: var(--color-accent); }
 .page-header { padding: var(--space-lg) var(--space-lg) 0; }
 .page-title-display {
   margin: 0;
-  font-size: var(--font-size-display);    /* same size as the site title */
+  font-size: calc(var(--font-size-display) * 0.75);   /* a little smaller than the site title */
   line-height: 1;
-  opacity: 0.6;                            /* faded: 1 = solid, 0 = invisible */
+  opacity: 0.4;                           /* faded: 1 = solid, 0 = invisible */
 }
 
 .card {

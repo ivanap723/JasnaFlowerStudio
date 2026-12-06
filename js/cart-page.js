@@ -1,31 +1,54 @@
 // Cart page: shows what is in the cart (from this browser) with current names and prices from
-// GET /api/products, lets the buyer change amounts, and sends the whole cart as one order.
+// GET /api/products and GET /api/workshops, lets the buyer change amounts, and sends the whole cart as one order,
+// then goes to the payment page.
 // The buyer fields are added by js/order-details.js.
 const form = document.getElementById("order-form");
 let products = [];
+let workshops = [];
+let pending = null;   // an order waiting for its card payment: { reference, url, order_id, total, deadline }
 
 function escapeText(text) {
   return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-// Cart lines joined with their product. Lines whose product was deleted, hidden or sold out are dropped.
+// Cart lines joined with their product or workshop: { product, quantity } or { workshop, quantity: number of people, people }.
+// Lines whose product was deleted, hidden or sold out (or bought down to fewer pieces: the amount is lowered), or whose workshop is full or finished, are dropped.
 function cartLines() {
   const lines = [];
-  for (const { id, quantity } of readCart()) {
-    const product = products.find((p) => p.id === id && p.available);
-    if (product) lines.push({ product, quantity });
+  for (const line of readCart()) {
+    if (line.workshop) {
+      const workshop = workshops.find((w) => w.id === line.workshop && (pending || w.status === "active"));
+      const people = Array.isArray(line.people) ? line.people : [];
+      // Dropped when nobody is signed up or there are no longer enough free places.
+      if (workshop && people.length > 0 && (pending || people.length <= workshop.places - workshop.taken)) lines.push({ workshop, quantity: people.length, people });
+    } else {
+      // While an order waits for payment its pieces are held (so they look sold out): the cart is shown as it is.
+      const product = products.find((p) => p.id === line.id && (pending || p.available));
+      if (product) lines.push({ product, quantity: pending ? line.quantity : Math.min(line.quantity, product.quantity) });   // not more than is left
+    }
   }
   return lines;
 }
 
-function renderCart() {
-  const lines = cartLines();
-  document.getElementById("cart-empty").hidden = lines.length > 0;
-  document.getElementById("cart-content").hidden = lines.length === 0;
-  form.hidden = lines.length === 0;
+// How the lines are kept in the browser (see js/cart.js).
+function storedCart(lines) {
+  return lines.map(({ product, workshop, quantity, people }) => (workshop ? { workshop: workshop.id, quantity, people } : { id: product.id, quantity }));
+}
 
-  document.getElementById("cart-lines").innerHTML = lines
-    .map(({ product: p, quantity }) => `
+function lineHtml({ product: p, workshop: w, quantity, people }) {
+  if (w) {
+    const names = people.map((person) =>
+      `<li>${escapeText(person.name)} · ${escapeText(person.email)} · ${escapeText(person.phone)}</li>`).join("");
+    return `
+      <li class="cart-line" data-workshop="${escapeText(w.id)}">
+        <span class="cart-line-name">${escapeText(w.title)}<small>Radionica · €${w.price} po osobi · broj osoba: ${quantity}</small>
+          <small><ul class="cart-people">${names}</ul></small></span>
+        <span class="cart-line-sum">€${Math.round(w.price * quantity * 100) / 100}</span>
+        <a class="button" href="workshop-signup.html?izmena">Izmeni</a>
+        <button class="button" type="button" data-remove>Ukloni</button>
+      </li>`;
+  }
+  return `
       <li class="cart-line" data-id="${p.id}">
         ${p.image ? `<img src="../images/products/${encodeURIComponent(p.image)}" alt="${escapeText(p.name)}" data-zoom>` : ""}
         <span class="cart-line-name">${escapeText(p.name)}<small>€${p.price} · dostupno: ${p.quantity}</small></span>
@@ -36,22 +59,90 @@ function renderCart() {
         </span>
         <span class="cart-line-sum">€${Math.round(p.price * quantity * 100) / 100}</span>
         <button class="button" type="button" data-remove>Ukloni</button>
-      </li>`)
-    .join("");
-  const total = lines.reduce((sum, { product, quantity }) => sum + product.price * quantity, 0);
+      </li>`;
+}
+
+function renderCart() {
+  const lines = cartLines();
+  document.getElementById("cart-empty").hidden = lines.length > 0;
+  document.getElementById("cart-content").hidden = lines.length === 0;
+  form.hidden = lines.length === 0 || Boolean(pending);   // the order is already placed: pay it or cancel it first
+  document.getElementById("pending-payment").hidden = !pending;
+  document.getElementById("cart-lines").classList.toggle("locked", Boolean(pending));
+  if (pending) {
+    document.getElementById("pending-order").textContent = pending.order_id;
+    document.getElementById("pending-total").textContent = `€${pending.total}`;
+    document.getElementById("pending-continue").href = pending.url;
+  }
+  showProductFields(cartHasProducts());   // pickup / delivery and date only when there are products (js/order-details.js)
+
+  document.getElementById("cart-lines").innerHTML = lines.map(lineHtml).join("");
+  const total = lines.reduce((sum, { product, workshop, quantity }) => sum + (workshop ? workshop.price * quantity : product.price * quantity), 0);
   document.getElementById("cart-total").textContent = `€${Math.round(total * 100) / 100}`;
 }
 
-// Loads the products and redraws. Cart lines that are no longer available are removed, with a note.
-async function refreshCart() {
-  const response = await fetch("/api/products");
-  if (!response.ok) throw new Error(response.status);
-  products = await response.json();
-  const available = cartLines();
-  if (available.length < readCart().length) {
-    writeCart(available.map(({ product, quantity }) => ({ id: product.id, quantity })));
-    showMessage("Neki proizvodi više nisu dostupni i uklonjeni su iz korpe.", "warning");
+// Asks the server how the order that waits for payment is doing (its reference is kept in this browser).
+// Paid: the cart is emptied. Time ran out or cancelled: the cart stays so the buyer can order again.
+async function loadPending() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(PENDING_PAYMENT_KEY)); } catch { saved = null; }
+  if (!saved?.reference) { pending = null; return; }
+  const response = await fetch(`/api/payments/${encodeURIComponent(saved.reference)}`);
+  if (!response.ok && response.status !== 404) throw new Error();
+  const payment = response.ok ? await response.json() : null;
+  if (payment && ["unpaid", "failed"].includes(payment.payment_status) && payment.seconds_left > 0) {
+    pending = { reference: saved.reference, url: saved.url, order_id: payment.order_id, total: payment.total, deadline: Date.now() + payment.seconds_left * 1000 };
+    return;
   }
+  localStorage.removeItem(PENDING_PAYMENT_KEY);
+  const wasPending = pending !== null;
+  pending = null;
+  if (payment?.payment_status === "paid") writeCart([]);
+  else if (wasPending || payment) showMessage("Vreme za plaćanje je isteklo i porudžbina je otkazana. Možete ponovo poručiti.", "warning");
+}
+
+// Counts down the time left to pay, shown in the "payment not finished" box.
+setInterval(() => {
+  if (!pending) return;
+  const left = Math.max(0, Math.round((pending.deadline - Date.now()) / 1000));
+  document.getElementById("pending-timer").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  if (left === 0) refreshCart().catch(() => {});
+}, 1000);
+
+// "Otkaži plaćanje i izmeni korpu": the held order is cancelled (stock given back), then the cart can be changed and ordered again.
+document.getElementById("pending-cancel").addEventListener("click", async () => {
+  if (!pending) return;
+  try {
+    const response = await fetch(`/api/payments/${encodeURIComponent(pending.reference)}/cancel`, { method: "POST" });
+    if (!response.ok && response.status !== 409) throw new Error();
+  } catch {
+    showMessage("Otkazivanje nije uspelo. Pokušajte ponovo.", "error");
+    return;
+  }
+  localStorage.removeItem(PENDING_PAYMENT_KEY);
+  pending = null;
+  lastSeen = null;
+  showMessage("Plaćanje je otkazano. Možete izmeniti korpu i ponovo poručiti.", "ok");
+  refreshCart().catch(() => {});
+});
+
+// Loads the products and workshops and redraws. Cart lines that are no longer available are removed and amounts
+// above the pieces left are lowered, with a note.
+let lastSeen = null;
+async function refreshCart() {
+  await loadPending();
+  const [productsResponse, workshopsResponse] = await Promise.all([fetch("/api/products"), fetch("/api/workshops")]);
+  if (!productsResponse.ok || !workshopsResponse.ok) throw new Error();
+  products = await productsResponse.json();
+  workshops = await workshopsResponse.json();
+  const available = cartLines();
+  if (JSON.stringify(storedCart(available)) !== JSON.stringify(readCart().map(({ id, quantity, workshop, people }) => (workshop ? { workshop, quantity, people } : { id, quantity })))) {
+    writeCart(storedCart(available));
+    showMessage("Neke stavke su rasprodate ili ih je ostalo manje, pa je korpa ažurirana.", "warning");
+  }
+  const snapshot = JSON.stringify([products, workshops, readCart(), pending?.reference]);
+  if (snapshot === lastSeen) return;   // nothing changed: leave the page alone
+  lastSeen = snapshot;
   renderCart();
 }
 refreshCart().catch(() => {
@@ -59,9 +150,18 @@ refreshCart().catch(() => {
   document.getElementById("cart-empty").hidden = false;
 });
 
+// Check again every few seconds (and when the tab is shown again), so a sold-out item disappears before the buyer pays.
+const CART_REFRESH_SECONDS = 10;
+setInterval(() => { if (!document.hidden) refreshCart().catch(() => {}); }, CART_REFRESH_SECONDS * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCart().catch(() => {}); });
+
 document.getElementById("cart-lines").addEventListener("click", (e) => {
   const row = e.target.closest(".cart-line");
   if (!row) return;
+  if (row.dataset.workshop) {   // a workshop place: it can only be removed
+    if (e.target.closest("[data-remove]")) { removeWorkshopFromCart(row.dataset.workshop); renderCart(); }
+    return;
+  }
   const id = Number(row.dataset.id);
   const current = (readCart().find((l) => l.id === id) || { quantity: 0 }).quantity;
   const change = e.target.closest("[data-change]");
@@ -76,20 +176,31 @@ document.getElementById("cart-lines").addEventListener("click", (e) => {
   else if (e.target.closest("[data-remove]")) setCartQuantity(id, 0);
   else return;
   renderCart();
+  lastSeen = null;
 });
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const items = readCart().map(({ id, quantity }) => ({ product_id: id, quantity }));
+  const items = readCart().map((line) => (line.workshop ? { workshop_id: line.workshop, people: line.people } : { product_id: line.id, quantity: line.quantity }));
+  let order;
   try {
-    await sendOrder({ items, ...readOrderDetails(form) });
+    order = await sendOrder({ items, ...readOrderDetails(form) });
   } catch (error) {
     showMessage(error.message, "error");
     refreshCart().catch(() => {});   // the refusal may be because something just sold out
     return;
   }
-  writeCart([]);
-  form.reset();
-  renderCart();
-  showMessage("Hvala! Vaša porudžbina je primljena.", "ok");
+  if (!order.payment_url) {   // pay on delivery: the order is final, the cart is emptied
+    writeCart([]);   // pay on delivery: nothing to pay now, the e-mail has all the details
+    renderCart();
+    form.reset();
+    document.getElementById("cart-empty").hidden = true;   // the thank-you replaces "Korpa je prazna"
+    document.getElementById("order-thanks").hidden = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  // The order is saved (and its stock reserved): go and pay for it (js/pay-test.js). The cart is kept until the
+  // payment succeeds, so going back from the payment page shows the cart again with a "payment not finished" box.
+  localStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify({ reference: new URL(order.payment_url, location.href).searchParams.get("ref"), url: order.payment_url }));
+  location.href = order.payment_url;
 });

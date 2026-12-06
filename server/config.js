@@ -6,9 +6,16 @@ module.exports = {
 
   // Orders. The browser reads MIN_PREPARATION_HOURS from GET /api/order-rules.
   MIN_PREPARATION_HOURS: 48,      // an order needs at least this long to be prepared
+  MAX_ORDER_MONTHS: 3,            // the wanted date may be at most this many months ahead
   MAX_ITEM_QUANTITY: 20,          // most pieces of one product in one order
   MAX_ORDER_ITEMS: 20,            // most different products in one order
   MAX_STOCK_QUANTITY: 100000,     // highest stock number the admin may type
+
+  // Online payment (TEST gateway, see server/payment.js). An order that is not paid within
+  // PAYMENT_TIMEOUT_MINUTES is cancelled by itself and its stock is given back. The server looks for such orders every PAYMENT_CHECK_SECONDS.
+  PAYMENT_TIMEOUT_MINUTES: 5,
+  PAYMENT_CHECK_SECONDS: 30,
+  PAYMENT_MAX_ATTEMPTS: 5,        // wrong or declined cards allowed per order; after that the payment is locked until the order expires
 
   // Longest text accepted from a form (longer text is cut off).
   MAX_LENGTH: { name: 100, email: 200, phone: 30, address: 200, message: 2000, productName: 100, productDescription: 500 },

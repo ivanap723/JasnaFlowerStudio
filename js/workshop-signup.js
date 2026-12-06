@@ -1,66 +1,128 @@
-// Workshop signup page: sends the signup to the server (POST /api/workshops/<id>/signups).
-// The workshop id is in the form's data-workshop attribute. Load validation.js and message.js first.
-const form = document.getElementById("signup-form");
-const submitButton = form.querySelector('button[type="submit"]');
-
+// Workshop page: shows the workshop (title, fee, places taken) from GET /api/workshops/<id>. the form for the people who
+// come is there from the start (one block each, "Dodaj još jednu osobu" adds another); "Dodaj u korpu" puts the workshop in the
+// cart with those people (the amount is their number). If the workshop is already in the cart, the form opens filled in,
+// so this page is also where the data is edited (the cart's "Izmeni" button leads here).
+// The workshop is paid and booked through the cart (js/cart-page.js, server/server.js).
+// The workshop id is the data-workshop attribute of the button row. Load cart.js, validation.js and message.js first.
+const workshopId = document.querySelector("[data-workshop]").dataset.workshop;
+const signupForm = document.getElementById("signup-form");
+const peopleBox = document.getElementById("people");
+const addPersonButton = document.getElementById("add-person");
+const addButton = document.getElementById("add-workshop");
 const seats = document.getElementById("seats");
+let freePlaces = 0;   // how many people can still be signed up
+let canSignup = false;   // false when the workshop is full or finished (or the server cannot be reached)
 
-setupContactChecks(form.elements.name, form.elements.phone);   // same input checks as the order forms
+// A name in one form, so "Ana Petrović" and " ana  petrovic " count as the same (same rule as the server).
+function sameNameKey(name) {
+  return name.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[̀-ͯ]/g, "").split(/\s+/).filter(Boolean).join(" ");
+}
 
-// Shows how many places are taken, e.g. "Popunjeno: 2/6". Called on page load and after every signup attempt.
-async function refreshSeats() {
-  const response = await fetch(`/api/workshops/${form.dataset.workshop}`);
+// Shows how many places are taken, e.g. "Popunjeno: 2/6", and switches the buttons off when the workshop cannot be bought.
+async function refreshWorkshop() {
+  const response = await fetch(`/api/workshops/${workshopId}`);
   if (!response.ok) throw new Error();
-  const { title, places, taken, status } = await response.json();
+  const { title, price, places, taken, status } = await response.json();
   document.getElementById("workshop-title").textContent = title;
+  document.getElementById("workshop-price").textContent = price;
   if (status === "finished") {
     seats.textContent = "Radionica trenutno nije dostupna. Obavestićemo Vas o sledećem datumu radionice!";
   } else {
     seats.textContent = taken >= places ? `Popunjeno: ${taken}/${places}. Sva mesta su popunjena.` : `Popunjeno: ${taken}/${places}`;
   }
-  seats.classList.toggle("note-highlight-strong", status === "finished" || taken >= places);   // full or finished: solid pink
+  seats.classList.toggle("note-highlight-strong", status !== "active");   // full or finished: solid pink
   seats.hidden = false;
-  // A finished workshop takes no signups: the form is switched off.
-  form.querySelectorAll("input, button[type=submit]").forEach((field) => { field.disabled = status === "finished"; });
-}
-refreshSeats().catch(() => {});   // if the server cannot be reached, the line simply stays hidden
-
-// Sends the signup. Resolves to "accepted" or "full" (no places left); throws an Error (in Serbian) when it fails.
-async function sendSignup(signup) {
-  let response;
-  try {
-    response = await fetch(`/api/workshops/${form.dataset.workshop}/signups`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(signup),
-    });
-  } catch {
-    throw new Error("Server nije dostupan. Pokušajte ponovo kasnije.");
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Došlo je do greške. Pokušajte ponovo.");
-  return data.status;
+  freePlaces = places - taken;
+  canSignup = status === "active";
+  if (!canSignup) signupForm.hidden = true;   // full or finished: no form
+  updatePersonButtons();
 }
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  submitButton.disabled = true;   // no double signup while waiting
-  showMessage("Šaljem prijavu…", "info");
-  try {
-    const status = await sendSignup({
-      name: form.elements.name.value,
-      email: form.elements.email.value,
-      phone: form.elements.phone.value,
-    });
-    if (status === "full") {
-      showMessage("Nažalost, sva mesta su trenutno popunjena. Ukoliko se neko mesto oslobodi, obavestićemo Vas putem mejla. Hvala na interesovanju!", "warning");
-    } else {
-      showMessage("Hvala na prijavi! Javićemo vam se uskoro.", "ok");
-      form.reset();
-    }
-  } catch (error) {
-    showMessage(error.message, "error");
+// One block of fields for one person (filled in when editing).
+function addPerson(person = {}) {
+  const block = document.createElement("fieldset");
+  block.className = "order-question person";
+  block.innerHTML = `
+    <legend></legend>
+    <div class="order-fields">
+      <label>Ime i prezime <input type="text" name="name" autocomplete="off" required></label>
+      <label>Email <input type="email" name="email" autocomplete="off" required></label>
+      <label>Telefon <input type="tel" name="phone" autocomplete="off" required></label>
+      <div class="button-row"><button class="button" type="button" data-remove-person>Ukloni osobu</button></div>
+    </div>`;
+  block.elements.name.value = person.name || "";
+  block.elements.email.value = person.email || "";
+  block.elements.phone.value = person.phone || "";
+  setupContactChecks(block.elements.name, block.elements.phone);   // js/validation.js
+  peopleBox.append(block);
+  updatePersonButtons();
+}
+
+// Numbers the blocks and switches "add" / "remove" on or off.
+function updatePersonButtons() {
+  const blocks = peopleBox.querySelectorAll(".person");
+  blocks.forEach((block, i) => {
+    block.querySelector("legend").textContent = blocks.length > 1 ? `Osoba ${i + 1}` : "Podaci o učesniku";
+    block.querySelector("[data-remove-person]").hidden = blocks.length < 2;   // only an additional person can be removed
+  });
+  addPersonButton.disabled = blocks.length >= freePlaces;
+}
+
+// Shows the form: with the people already in the cart, or with one empty block.
+function openSignup() {
+  if (!peopleBox.children.length) {
+    const line = workshopCartLine(workshopId);
+    if (line && Array.isArray(line.people) && line.people.length) line.people.forEach(addPerson);
+    else addPerson();
   }
-  submitButton.disabled = false;
-  refreshSeats().catch(() => {});   // show the places taken now (this signup may have taken the last one)
+  addButton.textContent = workshopCartLine(workshopId) ? "Sačuvaj izmene" : "Dodaj u korpu";
+  signupForm.hidden = false;
+}
+
+refreshWorkshop()
+  .then(() => { if (canSignup) openSignup(); })   // filled in when the workshop is already in the cart (the cart's "Izmeni" button leads here)
+  .catch(() => {});   // if the server cannot be reached, nothing can be bought: the form stays hidden
+
+addPersonButton.addEventListener("click", () => {
+  if (peopleBox.querySelectorAll(".person").length >= freePlaces) {
+    showMessage(`Slobodnih mesta ima samo ${freePlaces}.`, "warning");
+    return;
+  }
+  addPerson();
+  peopleBox.lastElementChild.elements.name.focus();
+});
+
+peopleBox.addEventListener("click", (e) => {
+  const remove = e.target.closest("[data-remove-person]");
+  if (!remove) return;
+  remove.closest(".person").remove();
+  updatePersonButtons();
+});
+
+signupForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const people = [...peopleBox.querySelectorAll(".person")].map((block) => ({
+    name: block.elements.name.value.trim(), email: block.elements.email.value.trim(), phone: block.elements.phone.value.trim(),
+  }));
+  // Two people cannot have the same full name (other details may be shared).
+  const keys = people.map((person) => sameNameKey(person.name));
+  if (new Set(keys).size < keys.length) {
+    showMessage("Dve osobe ne mogu imati isto ime i prezime.", "error");
+    return;
+  }
+  if (people.length > freePlaces) {
+    showMessage(`Slobodnih mesta ima samo ${freePlaces}.`, "error");
+    return;
+  }
+  const edited = !!workshopCartLine(workshopId);
+  setWorkshopPeople(workshopId, people);
+  if (edited) {
+    // Edited: show the confirmation, then go back to the cart (the pause lets the message be read).
+    showMessage("Izmene su sačuvane.", "ok");
+    addButton.disabled = true;
+    setTimeout(() => { location.href = "cart.html"; }, 1200);
+    return;
+  }
+  showMessage("Dodato u korpu.", "ok");
+  addButton.textContent = "Sačuvaj izmene";
 });

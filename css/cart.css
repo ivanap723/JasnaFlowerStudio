@@ -25,5 +25,12 @@
   cursor: pointer;
 }
 .cart-quantity button:hover, .cart-quantity button:focus-visible { border-color: var(--color-accent); }
+.cart-people { margin: var(--space-xs) 0 0; padding-left: 1.2rem; font-weight: normal; }
 .cart-line-sum { min-width: 5rem; text-align: right; font-weight: 600; }
 .cart-total { margin: 0 0 var(--space-lg); font-size: var(--font-size-highlight); text-align: right; }
+
+/* While an order waits for its payment the cart can only be looked at (pay it or cancel it first). */
+.cart-lines.locked .cart-quantity button, .cart-lines.locked [data-remove], .cart-lines.locked a.button { display: none; }
+
+/* Space between the "payment not finished" box and the cart lines below it. */
+#pending-payment { margin-bottom: var(--space-lg); }

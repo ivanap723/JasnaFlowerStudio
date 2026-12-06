@@ -1,0 +1,7 @@
+/* Search results page: a simple list of linked cards. */
+.search-results { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md); }
+.search-results .card { display: block; padding: var(--space-md); color: inherit; text-decoration: none; }
+.search-results .card:hover, .search-results .card:focus-visible { border-color: var(--color-accent); }
+.search-results .card-title { margin: 0 0 var(--space-xs); }
+.search-results p { margin: 0; }
+.search-kind { font-size: 0.9rem; color: var(--color-accent); }

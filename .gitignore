@@ -12,6 +12,9 @@ dist/
 # Local database (orders, stock): never commit it
 server/data.db*
 
+# Product photos uploaded on the admin page: kept on the server, backed up together with the database
+images/products/
+
 # Logs
 *.log
 npm-debug.log*
