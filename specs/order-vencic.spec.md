@@ -43,6 +43,7 @@ Questions 3-5 are added by `js/order-details.js`, shared with the Ikebana form.
 Known product; 1-2 colors and (for Venčić) a base, all in stock; name, valid e-mail, phone; pickup or delivery; address for delivery; date at least 48 h ahead (Serbian time). An order uses `UNITS_PER_ORDER` of each chosen color and base, saved together with the order in one transaction.
 
 ### Responsive Behavior
+Info box "Kako funkcioniše poručivanje?" (`.order-info`): beside the form (320px column, sticky) from 900px up, above the form on narrower screens. Under each photo grid, a note (`.option-note`) says the photos are only examples.
 Option cards in an auto-fill grid (min 150px): about 6 per row on desktop, 2 on phones. Form fields max 500px wide. Buttons wrap on narrow screens.
 
 ### Edge Cases

@@ -15,15 +15,27 @@
     <h2 id="product-title" class="page-title page-title-display">Venčić</h2>
   </header>
   <main class="container">
+    <div class="order-layout">
+      <aside class="order-info">
+        <h3>Kako funkcioniše poručivanje?</h3>
+        <p>Ideja je da odaberete boje detalja koje želite na svojoj ikebani ili venčiću.</p>
+        <p>Ne postoje dve iste ikebane ili venčića, svaki aranžman je poseban na svoj način.</p>
+        <p>Slike koje su prikazane su samo primer kombinacije boja.</p>
+        <p>Izrada aranžmana je kreativni proces koji zavisi od prostora koji se dekoriše, priče koju priča i dostupnog materijala.</p>
+        <p>Mi ćemo se potruditi da napravimo što lepšu ikebanu za Vas, a ukoliko ipak to ne bude ono što ste zamislili, moguće je zameniti je za drugačiju.</p>
+      </aside>
+
     <form id="order-form" class="order-form">
       <fieldset id="base-options" class="order-question">
         <legend>Izaberite osnovu venčića:</legend>
         <div class="option-grid"></div>
+        <p class="option-note">Slike su samo primer, proizvod neće izgledati isto kao na slici.</p>
       </fieldset>
 
       <fieldset id="color-options" class="order-question">
         <legend>Izaberite boju detalja na venčiću (maksimalno 2 boje):</legend>
         <div class="option-grid"></div>
+        <p class="option-note">Slike su samo primer, proizvod neće izgledati isto kao na slici.</p>
       </fieldset>
 
       <div class="button-row">
@@ -32,6 +44,7 @@
       </div>
       <p id="form-status" role="status"></p>
     </form>
+    </div>
   </main>
   <script src="../js/layout.js"></script>
   <script src="../js/glitter.js"></script>

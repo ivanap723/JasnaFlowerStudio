@@ -89,7 +89,7 @@ if (!optionColumns.some((column) => column.name === "quantity")) {
 // Starting data (same lists the order pages have now). INSERT OR IGNORE keeps your later edits.
 const seed = [
   ["color", "crvena", "Crvena"], ["color", "roze", "Roze"], ["color", "bela", "Bela"],
-  ["color", "zuta", "Žuta"], ["color", "plava", "Plava"], ["color", "ljubicasta", "Ljubičasta"],
+  ["color", "plava", "Plava"],
   ["base", "jelka", "Jelka"], ["base", "slama", "Slama"], ["base", "tekstil", "Tekstil"],
 ];
 const insert = db.prepare("INSERT OR IGNORE INTO options (category, value, label) VALUES (?, ?, ?)");

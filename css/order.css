@@ -112,3 +112,26 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* Note under the photo options: the photos are only examples. */
+.option-note {
+  margin: var(--space-sm) 0 0;
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+/* Form with the "Kako funkcioniše poručivanje?" text beside it (above the form on phones). */
+.order-layout { display: grid; gap: var(--space-lg); }
+.order-info {
+  padding: var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+.order-info h3 { margin: 0 0 var(--space-sm); font-family: var(--font-heading); font-weight: normal; font-size: var(--font-size-highlight); color: var(--color-accent); }
+.order-info p { margin: 0 0 var(--space-md); font-size: 1.25rem; line-height: 1.6; }
+.order-info p:last-child { margin-bottom: 0; }
+@media (min-width: 900px) {
+  .order-layout { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  .order-info { grid-column: 2; grid-row: 1; position: sticky; top: var(--space-md); }
+}
