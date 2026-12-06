@@ -1,16 +1,16 @@
-## Handoff Spec: Admin area (`pages/admin-orders.html`, `admin-stock.html`, `admin-emails.html`, `admin-workshop-emails.html`)
+## Handoff Spec: Admin area (`pages/admin-orders.html`, `admin-products.html`, `admin-emails.html`, `admin-workshop-emails.html`)
 
 ### Overview
 For the shop owner only. Password protected; not linked from the site menu. Open `http://localhost:3000/pages/admin-orders.html`; the browser asks for a login (user `admin`, password = `ADMIN_PASSWORD` in `.env`). Without `ADMIN_PASSWORD` the area stays locked (503). Source: `server/admin.js`, `js/admin-*.js`, `css/admin.css`.
 
 ### Layout
-All four admin pages use the full width of the page (not limited to the normal content width), also the e-mail rows and the stock rows. Page title, then a centered navigation row of six buttons (Porudžbine, Radionice, Zalihe, E-mailovi porudžbina, E-mailovi radionica, E-mailovi upita; the current one is darker), then the page content. Lists and cards use the menu font (`--font-menu`) at normal size for readability.
+All four admin pages use the full width of the page (not limited to the normal content width), also the e-mail rows and the product rows. Page title, then tabs for the six pages (Porudžbine, Radionice, Proizvodi, E-mailovi porudžbina, E-mailovi radionica, E-mailovi upita) in a column on the left (sticky, 14rem wide; the current tab has a pink edge and a lighter background) and the page content in the column beside them. Below 800px the tabs form a row above the content that scrolls sideways if needed. The tabs are drawn by `js/admin-common.js`, which also moves the page content into the right-hand column. Lists and cards use the menu font (`--font-menu`) at normal size for readability.
 
 ### Page: Porudžbine
 - Kanban board across the whole page (the content is not limited to the normal page width). Four lanes, left to right: Poručeno, Spremna, Dostavljena, Otkazana, each with its number of orders and its own tint (amber, green, blue, rose). Cards are see-through tints of their status color (amber, green, blue, red) with a thin matching border and light text, so a card changes color when it moves to another lane. Desktop (1100px and wider): 4 lanes side by side, each scrolling on its own; tablet: 2 per row; phone: one under the other.
-- One card per order, newest first inside its lane: number, product, colors, base, buyer (clickable e-mail and phone), pickup/delivery with address, wanted date, time placed (Serbian time).
+- One card per order, newest first inside its lane: number, product (old orders also colors and base), buyer (clickable e-mail and phone), pickup/delivery with address, wanted date, time placed (Serbian time).
 - Change a status by dragging the card to another lane (the lane gets a pink outline when the move is allowed) or with the buttons on the card (the only way on touch screens): Poručeno -> "Označi kao spremnu", "Otkaži"; Spremna -> "Označi kao dostavljenu", "Vrati u poručene", "Otkaži"; Dostavljena and Otkazana have none and cannot be dragged (final).
-- "Otkaži" asks for confirmation and gives the order's material back to the stock.
+- "Otkaži" asks for confirmation and gives the product back to the stock.
 - Every status change except Spremna -> Poručeno e-mails the buyer (see below). Moving back is treated as a correction and the buyer is not told. The result message pops up big and colored at the top of the screen (green = done, red = could not be done, yellow = warning; it disappears after 10 s on every admin page) and says whether the e-mail was sent ("Kupcu je poslat e-mail."), only recorded in probni režim, or not sent.
 
 ### Page: Radionice
@@ -20,9 +20,11 @@ All four admin pages use the full width of the page (not limited to the normal c
 - Button "Označi kao završenu" (or drag the card to Završena) on Aktivna and Popunjena cards: the workshop takes no more signups and its public page says it is not available. Button "Vrati u aktivne" (or drag to Aktivna) on a Završena card: the workshop starts again from the beginning, with 0 places taken (a new "round").
 - Status is saved in `workshop_state` (finished flag and round); the lane Aktivna/Popunjena is worked out from the signups of the current round. Signups of earlier rounds stay in the database and the e-mail log, but no longer count (not for places, not for the "already applied" check, not for the "Pokušaji" number).
 
-### Page: Zalihe
-- Two lists, "Boje detalja" and "Osnove". Each row: name, a number box "Količina", and a switch "Dostupno". Every change saves immediately.
-- An option is shown to buyers only if it is switched on AND the quantity is at least 1. Each order subtracts from the quantity.
+### Page: Proizvodi
+- Button "Dodaj proizvod" adds a hidden product named "Novi proizvod" with quantity 0; fill it in and save.
+- A list with one line per product: small photo, name, price, "Količina: N" and a tag "Sakriven" when it is not shown on the site. Click a line to unfold it (it unfolds in place; the other lines stay as they are). The line shows what is saved on the server and is updated after "Sačuvaj" or a photo change. Unfolded: photo with "Dodaj / Promeni sliku" and "Ukloni sliku", fields Naziv, Opis, Cena (€), Količina, checkbox "Prikazan na sajtu", buttons "Sačuvaj" and "Obriši" (asks for confirmation; old orders keep the product name).
+- Text fields are saved with "Sačuvaj"; a photo is saved as soon as it is picked. Only the changed part of the page is redrawn, so unsaved typing in any row is never lost. The browser shrinks it to a JPEG (longest side 1200px) first, the server keeps it in `images/products/`.
+- Buyers see a product only if it is shown on the site. With quantity 0 it is greyed out with a "Rasprodato" tag (also on the admin line). Each order subtracts 1 from the quantity; cancelling an order gives it back.
 
 ### Pages: E-mailovi porudžbina, E-mailovi radionica and E-mailovi upita
 - Three pages with the same look and the same code (`js/admin-emails.js`, chosen by `<body data-email-scope>`). "E-mailovi porudžbina" shows the e-mails about orders, "E-mailovi radionica" the e-mails about workshop signups, "E-mailovi upita" the messages sent from the contact form (kind "Nova poruka sa kontakt strane (vama)"; the sender's name, e-mail and message are in the text; this page has no order, workshop or type filter, only period, result and e-mail address).

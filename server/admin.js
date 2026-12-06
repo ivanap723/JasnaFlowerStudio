@@ -1,9 +1,10 @@
-// Admin area: login check, order list + status changes, stock editing.
+// Admin area: login check, order list + status changes, product editing (with stock and photos).
 // Everything here is behind a username/password (HTTP Basic auth built into the browser).
 const express = require("express");
 const crypto = require("crypto");
 const db = require("./db");
 const { sendOrderStatusEmail } = require("./email");
+const { validateProduct, deleteImageFile, saveImageFile } = require("./products");
 const { WORKSHOPS, currentRound, takenPlaces, workshopStatus } = require("./workshops");
 
 // Order status flow. Cancelled and completed are final.
@@ -17,7 +18,7 @@ const ALLOWED_STATUS_CHANGES = {
 };
 
 const {
-  STUDIO_NAME, UNITS_PER_ORDER, MAX_STOCK_QUANTITY, EMAIL_LOG_DEFAULT_DAYS,
+  STUDIO_NAME, EMAIL_LOG_DEFAULT_DAYS,
   ADMIN_LOGIN_MAX_FAILS, ADMIN_LOGIN_BLOCK_MINUTES,
 } = require("./config");
 
@@ -63,13 +64,17 @@ const router = express.Router();
 
 // The admin pages and every /api/admin route need the login.
 router.use(
-  ["/pages/admin-orders.html", "/pages/admin-workshops.html", "/pages/admin-stock.html", "/pages/admin-emails.html", "/pages/admin-workshop-emails.html", "/pages/admin-inquiry-emails.html", "/api/admin"],
+  ["/pages/admin-orders.html", "/pages/admin-workshops.html", "/pages/admin-products.html", "/pages/admin-emails.html", "/pages/admin-workshop-emails.html", "/pages/admin-inquiry-emails.html", "/api/admin"],
   requireAdmin
 );
 
-// GET /api/admin/orders -> all orders, newest first.
+// GET /api/admin/orders -> all orders, newest first, each with its items (the cart) and total.
 router.get("/api/admin/orders", (req, res) => {
-  res.json(db.prepare("SELECT * FROM orders ORDER BY id DESC").all());
+  const itemsOf = db.prepare("SELECT name, price, quantity FROM order_items WHERE order_id = ? ORDER BY id");
+  res.json(db.prepare("SELECT * FROM orders ORDER BY id DESC").all().map((order) => {
+    const items = itemsOf.all(order.id);
+    return { ...order, items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0) };
+  }));
 });
 
 // PUT /api/admin/orders/12/status  { "status": "ready" }
@@ -94,11 +99,11 @@ router.put("/api/admin/orders/:id/status", async (req, res) => {
     movedBack = order.status === "ready" && newStatus === "pending";   // a correction: the buyer is not told
 
     if (newStatus === "cancelled") {
-      // Give back what the order used up. Same list of colors and base as when it was placed.
-      const used = order.colors.split(",").map((value) => ["color", value]);
-      if (order.base) used.push(["base", order.base]);
-      const giveBack = db.prepare("UPDATE options SET quantity = quantity + ? WHERE category = ? AND value = ?");
-      for (const [category, value] of used) giveBack.run(UNITS_PER_ORDER,category, value);
+      // Give back what the order used up (nothing happens for products that were deleted since, or for old color/base orders).
+      const giveBack = db.prepare("UPDATE products SET quantity = quantity + ? WHERE id = ?");
+      for (const item of db.prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?").all(id)) {
+        giveBack.run(item.quantity, item.product_id);
+      }
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -171,38 +176,61 @@ router.get("/api/admin/emails", (req, res) => {
   );
 });
 
-// GET /api/admin/options -> all colors/bases with their quantity (the public list hides quantities).
-router.get("/api/admin/options", (req, res) => {
-  const rows = db.prepare("SELECT category, value, label, available, quantity FROM options ORDER BY id").all();
-  res.json(rows.map((r) => ({ ...r, available: r.available === 1 })));
+// GET /api/admin/products -> all products, also hidden ones, with their quantity.
+router.get("/api/admin/products", (req, res) => {
+  const rows = db.prepare("SELECT id, name, price, description, image, visible, quantity FROM products ORDER BY id").all();
+  res.json(rows.map((r) => ({ ...r, visible: r.visible === 1 })));
 });
 
-// PUT /api/admin/options/color/roze  { "quantity": 12 }  and/or  { "available": false }
-router.put("/api/admin/options/:category/:value", (req, res) => {
-  const { category, value } = req.params;
-  const { quantity, available } = req.body ?? {};
-  const changes = [];
-  const values = [];
+// POST /api/admin/products  { name, price, description, quantity, visible } -> a new product
+router.post("/api/admin/products", (req, res) => {
+  const { error, product } = validateProduct(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const result = db.prepare("INSERT INTO products (name, price, description, quantity, visible) VALUES (?, ?, ?, ?, ?)")
+    .run(product.name, product.price, product.description, product.quantity, product.visible);
+  res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
 
-  if (quantity !== undefined) {
-    if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_STOCK_QUANTITY) {
-      return res.status(400).json({ error: "Količina mora biti ceo broj od 0 naviše." });
-    }
-    changes.push("quantity = ?");
-    values.push(quantity);
-  }
-  if (available !== undefined) {
-    if (typeof available !== "boolean") return res.status(400).json({ error: "available mora biti true ili false." });
-    changes.push("available = ?");
-    values.push(available ? 1 : 0);
-  }
-  if (changes.length === 0) return res.status(400).json({ error: "Nema šta da se promeni." });
+// PUT /api/admin/products/3  { name, price, description, quantity, visible }
+router.put("/api/admin/products/:id", (req, res) => {
+  const { error, product } = validateProduct(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const result = db.prepare("UPDATE products SET name = ?, price = ?, description = ?, quantity = ?, visible = ? WHERE id = ?")
+    .run(product.name, product.price, product.description, product.quantity, product.visible, Number(req.params.id));
+  if (result.changes === 0) return res.status(404).json({ error: "Proizvod ne postoji." });
+  res.json({ id: Number(req.params.id) });
+});
 
-  const result = db
-    .prepare(`UPDATE options SET ${changes.join(", ")} WHERE category = ? AND value = ?`)
-    .run(...values, category, value);
-  if (result.changes === 0) return res.status(404).json({ error: "Nepoznata opcija." });
-  res.json({ category, value, quantity, available });
+// DELETE /api/admin/products/3 -> removes the product and its photo (old orders keep the product name).
+router.delete("/api/admin/products/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const product = db.prepare("SELECT image FROM products WHERE id = ?").get(id);
+  if (!product) return res.status(404).json({ error: "Proizvod ne postoji." });
+  db.prepare("DELETE FROM products WHERE id = ?").run(id);
+  deleteImageFile(product.image);
+  res.json({ id });
+});
+
+// PUT /api/admin/products/3/image  (the body is the JPEG file itself) -> replaces the photo.
+router.put("/api/admin/products/:id/image", express.raw({ type: "image/jpeg", limit: "5mb" }), (req, res) => {
+  const id = Number(req.params.id);
+  const product = db.prepare("SELECT image FROM products WHERE id = ?").get(id);
+  if (!product) return res.status(404).json({ error: "Proizvod ne postoji." });
+  const fileName = saveImageFile(id, req.body);
+  if (!fileName) return res.status(400).json({ error: "Slika mora biti JPEG." });
+  db.prepare("UPDATE products SET image = ? WHERE id = ?").run(fileName, id);
+  deleteImageFile(product.image);
+  res.json({ id, image: fileName });
+});
+
+// DELETE /api/admin/products/3/image -> removes the photo only.
+router.delete("/api/admin/products/:id/image", (req, res) => {
+  const id = Number(req.params.id);
+  const product = db.prepare("SELECT image FROM products WHERE id = ?").get(id);
+  if (!product) return res.status(404).json({ error: "Proizvod ne postoji." });
+  db.prepare("UPDATE products SET image = NULL WHERE id = ?").run(id);
+  deleteImageFile(product.image);
+  res.json({ id });
 });
 
 module.exports = router;

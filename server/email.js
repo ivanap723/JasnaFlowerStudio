@@ -19,12 +19,6 @@ function escapeHtml(text) {
     .replace(/'/g, "&#39;");
 }
 
-// "boja value" -> the name buyers saw (e.g. 'zuta' -> 'Žuta'); falls back to the value itself.
-function labelFor(category, value) {
-  const row = db.prepare("SELECT label FROM options WHERE category = ? AND value = ?").get(category, value);
-  return row ? row.label : value;
-}
-
 // 2026-12-05 -> 05.12.2026.
 function formatDate(isoDate) {
   const [year, month, day] = isoDate.split("-");
@@ -120,10 +114,10 @@ function mapsLink(order) {
 function orderLines(order, id) {
   const lines = [
     ["Porudžbina br.", `#${id}`],
-    ["Proizvod", order.product],
-    ["Boje detalja", order.colors.split(",").map((c) => labelFor("color", c)).join(", ")],
   ];
-  if (order.base) lines.push(["Osnova", labelFor("base", order.base)]);
+  // The cart: one line per product, then the total.
+  for (const item of order.items) lines.push(["Proizvod", `${item.quantity} × ${item.name} (€${item.price})`]);
+  lines.push(["Ukupno", `€${order.total}`]);
   lines.push(
     ["Ime i prezime", order.buyer_name],
     ["Email", order.buyer_email],

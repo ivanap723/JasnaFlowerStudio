@@ -33,18 +33,26 @@ function showAdminMessage(text, kind) {
   showMessage(text, kind, "admin-status");
 }
 
-// Draws the two links at the top of every admin page and marks the current one.
+// Draws the tabs on the left of every admin page and marks the current one. The rest of the page goes
+// into a column beside them (the tabs sit above the content on phones).
 function renderAdminNav() {
   const here = location.pathname.split("/").pop();
   document.getElementById("admin-nav").innerHTML = [
     ["admin-orders.html", "Porudžbine"],
     ["admin-workshops.html", "Radionice"],
-    ["admin-stock.html", "Zalihe"],
+    ["admin-products.html", "Proizvodi"],
     ["admin-emails.html", "E-mailovi porudžbina"],
     ["admin-workshop-emails.html", "E-mailovi radionica"],
     ["admin-inquiry-emails.html", "E-mailovi upita"],
   ]
-    .map(([href, label]) => `<a class="button" href="${href}"${href === here ? ' aria-current="page"' : ""}>${label}</a>`)
+    .map(([href, label]) => `<a class="admin-tab" href="${href}"${href === here ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("");
+
+  const nav = document.getElementById("admin-nav");
+  const content = document.createElement("div");
+  content.className = "admin-content";
+  while (nav.nextSibling) content.appendChild(nav.nextSibling);
+  nav.parentElement.appendChild(content);
+  nav.parentElement.classList.add("admin-layout");
 }
 renderAdminNav();

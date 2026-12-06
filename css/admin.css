@@ -1,11 +1,44 @@
-/* Admin pages (orders and stock). */
-#admin-nav { justify-content: center; margin-bottom: var(--space-lg); }
-#admin-nav .button[aria-current="page"] { filter: brightness(0.85); }   /* the page you are on */
+/* Admin pages (orders, products, e-mails). */
+/* Tabs on the left, page content on the right. On phones the tabs go above the content, side by side. */
+.admin-layout { display: flex; flex-direction: column; gap: var(--space-md); }
+.admin-content { min-width: 0; flex: 1; }
+#admin-nav {
+  display: flex;
+  gap: var(--space-xs);
+  overflow-x: auto;
+  font-family: var(--font-menu);
+  border-bottom: 1px solid var(--color-border);
+}
+.admin-tab {
+  flex: 0 0 auto;
+  padding: var(--space-sm) var(--space-md);
+  color: var(--color-text);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+}
+.admin-tab:hover, .admin-tab:focus-visible { background: var(--color-surface); }
+.admin-tab[aria-current="page"] { background: var(--color-surface); border-bottom-color: var(--color-accent); font-weight: 600; }
+@media (min-width: 800px) {
+  .admin-layout { flex-direction: row; align-items: flex-start; gap: var(--space-lg); }
+  #admin-nav {
+    flex: 0 0 14rem;
+    flex-direction: column;
+    position: sticky;
+    top: var(--space-md);
+    overflow-x: visible;
+    border-bottom: 0;
+    border-right: 1px solid var(--color-border);
+  }
+  .admin-tab { border-bottom: 0; border-right: 3px solid transparent; white-space: normal; }
+  .admin-tab[aria-current="page"] { border-right-color: var(--color-accent); }
+}
 
 
 .admin-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-md); white-space: nowrap; }   /* label text stays on one line; the box only drops below it on very narrow screens */
 .admin-filter select,
-.stock-item input[type="number"] {
+.product-item input:not([type="checkbox"]):not([type="file"]),
+.product-item textarea {
   padding: var(--space-sm) var(--space-md);
   background: var(--color-surface);
   color: var(--color-text);
@@ -15,12 +48,12 @@
 }
 
 /* Clean sans-serif for the data lists, easier to scan than the decorative serif. */
-.admin-filter, .admin-list, .board, .stock-list {
+.admin-filter, .admin-list, .board, .product-list {
   font-family: var(--font-menu);
   font-size: 1rem;
   line-height: 1.5;
 }
-.lane-title, .stock-name { font-family: var(--font-menu); font-size: 1.2rem; }
+.lane-title { font-family: var(--font-menu); font-size: 1.2rem; }
 
 /* Orders: kanban board across the whole page (one lane per status). */
 .container-wide { max-width: none; }                  /* the board uses the full width of the page */
@@ -129,20 +162,50 @@
   border-radius: var(--radius);
 }
 
-/* Stock */
-.stock-list { list-style: none; margin: 0 0 var(--space-lg); padding: 0; display: grid; gap: var(--space-sm); }
-.stock-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm) var(--space-lg);
-  padding: var(--space-sm) var(--space-md);
+/* Products: a list, every product folds open to show its photo and fields. */
+.product-list { list-style: none; margin: 0 0 var(--space-lg); padding: 0; display: grid; gap: var(--space-sm); }
+.product-item {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
 }
-.stock-name { min-width: 8rem; font-weight: 600; }
-.stock-item label { display: inline-flex; align-items: center; gap: var(--space-sm); }
-.stock-item input[type="number"] { width: 6rem; }
-.stock-item input[type="checkbox"] { width: 1.4rem; height: 1.4rem; accent-color: var(--color-accent); }
-.stock-switch { margin-left: auto; cursor: pointer; }
+.product-item summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+}
+.product-item[open] summary { border-bottom: 1px solid var(--color-border); }
+.product-thumb, .product-thumb-empty { width: 3.5rem; height: 3.5rem; border-radius: var(--radius); background: rgba(243, 239, 230, 0.08); }
+.product-thumb { object-fit: contain; }
+.product-summary-name { flex: 1 1 10rem; font-size: 1.2rem; font-weight: 600; }
+.product-tag { padding: 0 var(--space-sm); border: 1px solid var(--color-border); border-radius: 999px; font-size: 0.9rem; }
+.product-body { display: grid; gap: var(--space-md); padding: var(--space-md); }
+@media (min-width: 700px) { .product-body { grid-template-columns: 200px 1fr; } }
+.product-photo-box { display: grid; gap: var(--space-sm); align-content: start; }
+.product-photo-box img, .product-photo-empty {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: rgba(243, 239, 230, 0.08);
+}
+.product-photo-empty { display: grid; place-items: center; }
+.product-fields { display: grid; gap: var(--space-sm); }
+.product-fields label { display: grid; gap: var(--space-xs); }
+.product-fields .product-numbers { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.product-fields .product-numbers label { width: 8rem; }
+.product-fields textarea { min-height: 4rem; resize: vertical; }
+.product-fields label.product-visible { display: inline-flex; align-items: center; gap: var(--space-sm); cursor: pointer; }
+.product-visible input { width: 1.4rem; height: 1.4rem; accent-color: var(--color-accent); }
+.product-body .button-row { justify-content: flex-start; }
+
+/* Space between "Dodaj proizvod" and the first product. */
+.add-product-row { margin-bottom: var(--space-lg); }
+
+/* Sold out product (quantity 0): greyed out line with a tag. */
+.product-item.product-sold-out { background: var(--color-sold-out-row); }
+.product-item.product-sold-out > summary { opacity: 0.55; }
+.product-tag-sold-out { background: var(--color-tag); border-color: var(--color-text); font-weight: 600; }

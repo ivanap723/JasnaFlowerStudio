@@ -105,3 +105,16 @@
   .search-form { width: 100%; max-width: 500px; }
   .search-form input { flex: 1; min-width: 0; }
 }
+
+/* Number of pieces in the cart, next to the "Korpa" menu link. */
+.cart-count {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-size: 0.8em;
+  text-align: center;
+}
+.cart-count[hidden] { display: none; }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Admin: Zalihe | Jasna Flower Studio</title>
+  <title>Admin: Proizvodi | Jasna Flower Studio</title>
   <link rel="stylesheet" href="../css/tokens.css">
   <link rel="stylesheet" href="../css/base.css">
   <link rel="stylesheet" href="../css/layout.css">
@@ -13,24 +13,20 @@
 <body>
   <div id="site-header"></div>
   <header class="page-header">
-    <h2 class="page-title">Zalihe</h2>
+    <h2 class="page-title">Proizvodi</h2>
   </header>
   <main class="container container-wide">
-    <nav id="admin-nav" class="button-row" aria-label="Admin"></nav>
+    <nav id="admin-nav" aria-label="Admin"></nav>
 
-    <p class="muted">Količina se smanjuje sa svakom porudžbinom. Opcija se kupcima prikazuje kao nedostupna kada je količina 0 ili kada je isključena.</p>
+    <p class="muted">Ovde menjate proizvode koje kupci vide. Količina se smanjuje sa svakom porudžbinom; kada je 0, proizvod se prikazuje kao rasprodat. Sakriveni proizvodi se ne vide na sajtu. Izmene se čuvaju dugmetom „Sačuvaj“, a slika se menja odmah.</p>
     <p id="admin-status" role="status"></p>
 
-    <h3 class="card-title">Boje detalja</h3>
-    <ul id="stock-color" class="stock-list"></ul>
-
-    <h3 class="card-title">Osnove</h3>
-    <ul id="stock-base" class="stock-list"></ul>
+    <div class="button-row add-product-row"><button id="add-product" class="button" type="button">Dodaj proizvod</button></div>
+    <ul id="product-list" class="product-list"></ul>
   </main>
   <script src="../js/layout.js"></script>
-  <script src="../js/glitter.js"></script>
   <script src="../js/message.js"></script>
   <script src="../js/admin-common.js"></script>
-  <script src="../js/admin-stock.js"></script>
+  <script src="../js/admin-products.js"></script>
 </body>
 </html>

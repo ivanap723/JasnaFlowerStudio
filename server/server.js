@@ -2,16 +2,13 @@
 const express = require("express");
 const path = require("path");
 const db = require("./db");
-const { PRODUCTS } = require("./products");
 const { sendOrderEmail, sendOrderStatusEmail } = require("./email");
 const { cleanText, validateContact } = require("./validation");
 
-const { PORT, TIME_ZONE, MAX_COLORS, MIN_PREPARATION_HOURS, UNITS_PER_ORDER, MAX_LENGTH } = require("./config");
+const { PORT, TIME_ZONE, MIN_PREPARATION_HOURS, MAX_ITEM_QUANTITY, MAX_ORDER_ITEMS, MAX_LENGTH } = require("./config");
 
 const app = express();
 app.use(express.json());   // lets routes read JSON sent by the browser as req.body
-
-// Every product in the list (server/products.js) can be ordered.
 
 // Earliest allowed date as yyyy-mm-dd, in Serbian time (the 'sv-SE' format happens to be yyyy-mm-dd).
 function earliestOrderDate() {
@@ -19,30 +16,28 @@ function earliestOrderDate() {
   return earliest.toLocaleDateString("sv-SE", { timeZone: TIME_ZONE });
 }
 
-// True if the option exists, you have not switched it off, and enough units are left.
-function isInStock(category, value) {
-  const row = db.prepare("SELECT available, quantity FROM options WHERE category = ? AND value = ?").get(category, value);
-  return !!row && row.available === 1 && row.quantity >= UNITS_PER_ORDER;
-}
-
 class OutOfStockError extends Error {}
 
 // Checks the data sent by the order form. Returns { error } or { order } (cleaned data).
 // Never trust the browser: anyone can send anything to this address.
 function validateOrder(body) {
-  const product = PRODUCTS.find((p) => p.name === body.product);
-  if (!product) return { error: "Nepoznat proizvod." };
-
-  const colors = Array.isArray(body.colors) ? [...new Set(body.colors)] : [];
-  if (colors.length < 1 || colors.length > MAX_COLORS) return { error: `Izaberite od 1 do ${MAX_COLORS} boje.` };
-  if (!colors.every((c) => typeof c === "string" && isInStock("color", c))) {
-    return { error: "Neka od izabranih boja nije dostupna." };
+  // The cart: [{ product_id, quantity }]. The same product listed twice is added up.
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length < 1 || rawItems.length > MAX_ORDER_ITEMS) return { error: "Korpa je prazna." };
+  const wanted = new Map();
+  for (const raw of rawItems) {
+    const productId = Number(raw?.product_id);
+    const quantity = Number(raw?.quantity);
+    if (!Number.isInteger(productId) || !Number.isInteger(quantity) || quantity < 1) return { error: "Neispravna količina." };
+    wanted.set(productId, (wanted.get(productId) || 0) + quantity);
   }
-
-  let base = null;
-  if (product.needsBase) {
-    if (typeof body.base !== "string" || !isInStock("base", body.base)) return { error: "Izabrana osnova nije dostupna." };
-    base = body.base;
+  const items = [];
+  for (const [productId, quantity] of wanted) {
+    if (quantity > MAX_ITEM_QUANTITY) return { error: `Najviše ${MAX_ITEM_QUANTITY} komada jednog proizvoda.` };
+    const product = db.prepare("SELECT id, name, price, quantity FROM products WHERE id = ? AND visible = 1").get(productId);
+    if (!product) return { error: "Neki proizvod iz korpe više nije dostupan." };
+    if (product.quantity < quantity) return { error: `Proizvoda „${product.name}“ nema u traženoj količini.` };
+    items.push({ product_id: product.id, name: product.name, price: product.price, quantity });
   }
 
   const buyer = validateContact(body.buyer_name, body.buyer_email, body.buyer_phone);
@@ -60,7 +55,9 @@ function validateOrder(body) {
   if (wanted_date < earliestOrderDate()) return { error: `Izaberite datum koji je najmanje ${MIN_PREPARATION_HOURS} sati od danas.` };
 
   return {
-    order: { product: body.product, colors: colors.join(","), base, buyer_name, buyer_email, buyer_phone, delivery, address, wanted_date },
+    // product: a short text for the order list and e-mail subjects, e.g. "2 × Venčić S, Ikebana M".
+    order: { items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+      product: items.map((item) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name)).join(", "), buyer_name, buyer_email, buyer_phone, delivery, address, wanted_date },
   };
 }
 
@@ -71,32 +68,32 @@ app.post("/api/orders", (req, res) => {
 
   // Save the order and use up the stock as ONE unit of work (a transaction): either everything
   // happens or nothing does, so an order can never be saved without its stock being subtracted.
-  const used = order.colors.split(",").map((value) => ["color", value]);
-  if (order.base) used.push(["base", order.base]);
   const useStock = db.prepare(
-    "UPDATE options SET quantity = quantity - ? WHERE category = ? AND value = ? AND available = 1 AND quantity >= ?"
+    "UPDATE products SET quantity = quantity - ? WHERE id = ? AND visible = 1 AND quantity >= ?"
   );
   // The ? marks are filled in separately from the SQL text, so nothing a buyer types can change the query.
   const insertOrder = db.prepare(
-    `INSERT INTO orders (product, colors, base, buyer_name, buyer_email, buyer_phone, delivery, address, wanted_date)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO orders (product, colors, buyer_name, buyer_email, buyer_phone, delivery, address, wanted_date)
+     VALUES (?, '', ?, ?, ?, ?, ?, ?)`
   );
+  const insertItem = db.prepare("INSERT INTO order_items (order_id, product_id, name, price, quantity) VALUES (?, ?, ?, ?, ?)");
 
   let id;
   db.exec("BEGIN IMMEDIATE");   // take the write lock right away, so nobody else changes stock in between
   try {
-    for (const [category, value] of used) {
-      // changes === 0 means: unknown option, switched off, or not enough left (checked again, right now).
-      if (useStock.run(UNITS_PER_ORDER, category, value, UNITS_PER_ORDER).changes === 0) throw new OutOfStockError();
+    for (const item of order.items) {
+      // changes === 0 means: product gone, hidden, or not enough left (checked again, right now).
+      if (useStock.run(item.quantity, item.product_id, item.quantity).changes === 0) throw new OutOfStockError();
     }
-    const result = insertOrder.run(order.product, order.colors, order.base, order.buyer_name, order.buyer_email,
+    const result = insertOrder.run(order.product, order.buyer_name, order.buyer_email,
       order.buyer_phone, order.delivery, order.address, order.wanted_date);
     id = Number(result.lastInsertRowid);
+    for (const item of order.items) insertItem.run(id, item.product_id, item.name, item.price, item.quantity);
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");   // undo every subtraction made so far
     if (err instanceof OutOfStockError) {
-      return res.status(409).json({ error: "Neka od izabranih opcija je upravo rasprodata. Osvežite stranicu i izaberite ponovo." });
+      return res.status(409).json({ error: "Neki proizvod iz korpe je upravo rasprodat. Osvežite korpu." });
     }
     throw err;
   }
@@ -111,20 +108,10 @@ app.post("/api/orders", (req, res) => {
 });
 
 // GET /api/order-rules -> the limits the order forms show and check (same values the server enforces).
-app.get("/api/order-rules", (req, res) => res.json({ maxColors: MAX_COLORS, minPreparationHours: MIN_PREPARATION_HOURS }));
+app.get("/api/order-rules", (req, res) => res.json({ minPreparationHours: MIN_PREPARATION_HOURS }));
 
-// GET /api/products -> the product list for the products page.
-app.get("/api/products", (req, res) => res.json(PRODUCTS));
-
-// GET /api/options -> every color/base and whether it is in stock.
-app.get("/api/options", (req, res) => {
-  const rows = db.prepare("SELECT category, value, label, available, quantity FROM options ORDER BY id").all();
-  // Buyers only learn "can I pick it?", never how many units you have.
-  res.json(rows.map((r) => ({
-    category: r.category, value: r.value, label: r.label,
-    available: r.available === 1 && r.quantity >= UNITS_PER_ORDER,
-  })));
-});
+// GET /api/products -> the product list for the products page (server/products.js).
+app.use(require("./products").router);
 
 // Workshop signups.
 app.use(require("./workshops").router);

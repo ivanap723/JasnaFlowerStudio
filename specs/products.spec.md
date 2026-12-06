@@ -1,10 +1,10 @@
 ## Handoff Spec: Products (`pages/products.html`)
 
 ### Overview
-Product listing. Also the target of the menu search: `products.html?q=term` filters the list. Each product has a "Naruči" button that leads to its order form.
+Product listing. Also the target of the menu search: `products.html?q=term` filters the list. Each product has a "Dodaj u korpu" button that puts one piece in the cart (see `cart.spec.md`). The products are edited on the admin page "Proizvodi".
 
 ### Layout
-`.grid` of product cards (min 220px). Each card: name, description, price (€), "Naruči" button at the bottom center.
+`.grid` of product cards (min 220px). Each card: photo (if any; shown whole, 16rem tall; click it to see it enlarged, click again or Escape to close), name, "Opis: ...", "Cena: €...", "Dostupno: N" (pieces left), "Dodaj u korpu" button at the bottom center (a sold out card is greyed out with a "Rasprodato" tag in its corner and has no button).
 
 ### Design Tokens Used
 `--color-surface`, `--color-accent`, `--color-text-muted`, `--space-md`.
@@ -12,16 +12,17 @@ Product listing. Also the target of the menu search: `products.html?q=term` filt
 ### Components
 | Component | Props | Notes |
 |-----------|-------|-------|
-| Product card | `name`, `price`, `description`, `orderPage` | Data in `server/products.js` (`PRODUCTS`), loaded from `GET /api/products`: Venčić S/M/L and Ikebana S/M/L |
-| Naruči button | `orderPage` | A link to `order-vencic.html` or `order-ikebana.html` with `?product=<name>`. Without `orderPage` it is an inert button |
+| Product card | `id`, `name`, `price`, `description`, `image`, `available` | Data in the database (table `products`), loaded from `GET /api/products` (visible products only) |
+| Dodaj u korpu button | `id` | Adds one piece to the cart (browser localStorage) and shows "Dodato u korpu." Not shown when the product is sold out |
 | Empty state | none | "Nijedan proizvod ne odgovara vašoj pretrazi." |
 
 ### States and Interactions
 | Element | State | Behavior |
 |---------|-------|----------|
 | Search | `?q=ven` | Case-insensitive match on name and description |
+| Page | Open | The list is asked for again every 10 seconds (and when the tab becomes visible again), so "Dostupno" follows every processed order; the page is redrawn only when something changed |
 | Search | No match | Empty state shown, grid empty |
-| Naruči | Click | Opens the order page for that product (see `order-vencic.spec.md`) |
+| Dodaj u korpu | Click | One more piece of the product in the cart; the "Korpa" menu counter goes up |
 
 ### Responsive Behavior
 Grid reflows from 4 columns to 1 as width shrinks.

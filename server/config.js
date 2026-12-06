@@ -4,14 +4,14 @@ module.exports = {
   PORT: 3000,
   TIME_ZONE: "Europe/Belgrade",   // dates ("earliest order date") and times are shown in this zone
 
-  // Orders. The browser has its own copies of the first two in js/stock.js and js/order-details.js: keep them in sync.
-  MAX_COLORS: 2,                  // colors a buyer may choose
+  // Orders. The browser reads MIN_PREPARATION_HOURS from GET /api/order-rules.
   MIN_PREPARATION_HOURS: 48,      // an order needs at least this long to be prepared
-  UNITS_PER_ORDER: 1,             // how much of each chosen color / base one order uses up
+  MAX_ITEM_QUANTITY: 20,          // most pieces of one product in one order
+  MAX_ORDER_ITEMS: 20,            // most different products in one order
   MAX_STOCK_QUANTITY: 100000,     // highest stock number the admin may type
 
   // Longest text accepted from a form (longer text is cut off).
-  MAX_LENGTH: { name: 100, email: 200, phone: 30, address: 200, message: 2000 },
+  MAX_LENGTH: { name: 100, email: 200, phone: 30, address: 200, message: 2000, productName: 100, productDescription: 500 },
 
   // Contact form protection: at most CONTACT_LIMIT messages per visitor (IP address) per CONTACT_WINDOW_MINUTES.
   CONTACT_LIMIT: 5,

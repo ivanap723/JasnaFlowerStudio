@@ -7,21 +7,11 @@ const db = new DatabaseSync(path.join(__dirname, "data.db"));
 
 // Tables are created only if they do not exist yet, so this is safe to run every start.
 db.exec(`
-  CREATE TABLE IF NOT EXISTS options (
-    id        INTEGER PRIMARY KEY,
-    category  TEXT NOT NULL,              -- 'color' or 'base'
-    value     TEXT NOT NULL,              -- short id used by the forms
-    label     TEXT NOT NULL,              -- name shown to buyers
-    available INTEGER NOT NULL DEFAULT 1, -- 1 = you allow it, 0 = greyed out (your manual switch)
-    quantity  INTEGER NOT NULL DEFAULT 10, -- units left; each order subtracts, 0 = greyed out
-    UNIQUE (category, value)
-  );
-
   CREATE TABLE IF NOT EXISTS orders (
     id             INTEGER PRIMARY KEY,
     product        TEXT NOT NULL,                       -- e.g. 'Venčić M'
-    colors         TEXT NOT NULL,                       -- chosen color values, comma separated
-    base           TEXT,                                -- chosen base (NULL for products without one)
+    colors         TEXT NOT NULL,                       -- old orders only: chosen colors, comma separated (empty now)
+    base           TEXT,                                -- old orders only: chosen base
     buyer_name     TEXT NOT NULL,
     buyer_email    TEXT NOT NULL,
     buyer_phone    TEXT NOT NULL,
@@ -30,6 +20,16 @@ db.exec(`
     wanted_date    TEXT NOT NULL,                       -- yyyy-mm-dd, at least 48h after ordering
     status         TEXT NOT NULL DEFAULT 'pending',     -- 'pending' -> 'ready' -> 'completed'
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP  -- when the order was placed (UTC)
+  );
+
+  -- The products of an order (the cart). Name and price are copied, so later edits of a product do not change old orders.
+  CREATE TABLE IF NOT EXISTS order_items (
+    id         INTEGER PRIMARY KEY,
+    order_id   INTEGER NOT NULL,
+    product_id INTEGER,            -- the product it was (to give the stock back); the product may be deleted later
+    name       TEXT NOT NULL,
+    price      REAL NOT NULL,      -- euros, per piece
+    quantity   INTEGER NOT NULL
   );
 
   -- Log of every email the server sent (or pretended to send). Nothing is deleted automatically.
@@ -80,19 +80,24 @@ if (!db.prepare("PRAGMA table_info(emails)").all().some((column) => column.name 
   db.exec("ALTER TABLE emails ADD COLUMN workshop_id TEXT");
 }
 
-// A database created before "quantity" existed: add the column (existing rows get the default of 10).
-const optionColumns = db.prepare("PRAGMA table_info(options)").all();
-if (!optionColumns.some((column) => column.name === "quantity")) {
-  db.exec("ALTER TABLE options ADD COLUMN quantity INTEGER NOT NULL DEFAULT 10");
-}
+// The colors and bases of the old order forms are gone: remove their table from older databases.
+db.exec("DROP TABLE IF EXISTS options");
 
-// Starting data (same lists the order pages have now). INSERT OR IGNORE keeps your later edits.
-const seed = [
-  ["color", "crvena", "Crvena"], ["color", "roze", "Roze"], ["color", "bela", "Bela"],
-  ["color", "plava", "Plava"],
-  ["base", "jelka", "Jelka"], ["base", "slama", "Slama"], ["base", "tekstil", "Tekstil"],
-];
-const insert = db.prepare("INSERT OR IGNORE INTO options (category, value, label) VALUES (?, ?, ?)");
-for (const row of seed) insert.run(...row);
+// The product list, edited on the admin page "Proizvodi" (it starts empty).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS products (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    price       REAL NOT NULL,                -- in euros
+    description TEXT NOT NULL DEFAULT '',
+    image       TEXT,                         -- file name inside images/products/ (NULL = no photo yet)
+    visible     INTEGER NOT NULL DEFAULT 1,   -- 1 = shown on the website
+    quantity    INTEGER NOT NULL DEFAULT 10   -- units left; each order subtracts, 0 = shown as sold out
+  );
+`);
+// A database created before products were editable: orders remember which product they were for (to give the stock back).
+if (!db.prepare("PRAGMA table_info(orders)").all().some((column) => column.name === "product_id")) {
+  db.exec("ALTER TABLE orders ADD COLUMN product_id INTEGER");
+}
 
 module.exports = db;

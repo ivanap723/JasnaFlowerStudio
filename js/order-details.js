@@ -1,6 +1,6 @@
 // Shared by every order page: adds buyer contact details, pickup/delivery choice and the
 // wanted date to the order form (just above the buttons). Load it before the page's own order script.
-// Needs js/stock.js (loadOrderRules): the minimum preparation time comes from the server.
+// Needs js/order-rules.js (loadOrderRules): the minimum preparation time comes from the server.
 
 // Today + the preparation time as yyyy-mm-dd (local time), used as the earliest selectable date.
 function earliestOrderDate(minPreparationHours) {

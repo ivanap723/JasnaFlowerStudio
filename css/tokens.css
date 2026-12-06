@@ -6,6 +6,8 @@
   /* Colors */
   --color-bg: #0f2a1d;            /* dark green page background */
   --color-surface: #163a28;       /* cards, inputs */
+  --color-sold-out-row: #1d4a32;  /* a sold out product's line in the admin list: a little lighter than --color-surface */
+  --color-tag: #28603f;           /* "Rasprodato" tag: a slightly lighter green */
   --color-text: #f3efe6;          /* main text (cream) */
   --color-text-muted: #b9c7bb;
   --color-accent: #e8b4b8;        /* blush pink: links, hover, focus */

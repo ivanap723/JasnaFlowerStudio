@@ -14,7 +14,6 @@ const STATUS_ACTIONS = {
 const board = document.getElementById("board");
 
 let orders = [];
-let optionLabels = {};   // "color:roze" -> "Roze"
 let dragged = null;      // the order being dragged right now
 
 // Can an order go from one status to another? (the server checks again)
@@ -29,11 +28,12 @@ function formatDate(isoDate) {
 }
 
 function orderHtml(order) {
-  const colors = order.colors.split(",").map((value) => optionLabels[`color:${value}`] || value).join(", ");
-  const base = order.base ? optionLabels[`base:${order.base}`] || order.base : null;
   const rows = [
-    ["Boje detalja", escapeHtml(colors)],
-    base ? ["Osnova", escapeHtml(base)] : null,
+    // Only orders from before products became plain have colors and a base.
+    order.items.length ? ["Proizvodi", order.items.map((i) => `${i.quantity} × ${escapeHtml(i.name)} (€${i.price})`).join("<br>")] : null,
+    order.items.length ? ["Ukupno", `€${Math.round(order.total * 100) / 100}`] : null,
+    order.colors ? ["Boje detalja", escapeHtml(order.colors.split(",").join(", "))] : null,
+    order.base ? ["Osnova", escapeHtml(order.base)] : null,
     ["Kupac", escapeHtml(order.buyer_name)],
     ["Email", `<a href="mailto:${escapeHtml(order.buyer_email)}">${escapeHtml(order.buyer_email)}</a>`],
     ["Telefon", `<a href="tel:${escapeHtml(order.buyer_phone)}">${escapeHtml(order.buyer_phone)}</a>`],
@@ -72,16 +72,13 @@ function renderOrders() {
 }
 
 async function loadOrders() {
-  [orders, optionLabels] = await Promise.all([
-    adminRequest("/api/admin/orders"),
-    adminRequest("/api/options").then((all) => Object.fromEntries(all.map((o) => [`${o.category}:${o.value}`, o.label]))),
-  ]);
+  orders = await adminRequest("/api/admin/orders");
   renderOrders();
 }
 
 // Saves a new status, then redraws the board with what the server has now.
 async function changeStatus(id, newStatus) {
-  if (newStatus === "cancelled" && !confirm("Otkazati porudžbinu? Materijal se vraća na stanje.")) return;
+  if (newStatus === "cancelled" && !confirm("Otkazati porudžbinu? Proizvod se vraća na stanje.")) return;
 
   showAdminMessage("Čuvanje…", "info");
   try {
