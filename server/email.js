@@ -4,7 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const db = require("./db");
-const { STUDIO_NAME, EMAIL_BG_COLOR, EMAIL_TEXT_COLOR, EMAIL_LINK_COLOR, EMAIL_LOGO_WIDTH } = require("./config");
+const { STUDIO_NAME, EMAIL_BG_COLOR, EMAIL_TEXT_COLOR, EMAIL_LINK_COLOR, EMAIL_LOGO_WIDTH, EMAIL_TEXT_SIZE } = require("./config");
 
 // While you have no verified domain, Resend only allows this test sender, and only to your own address.
 const FROM = `${STUDIO_NAME} <onboarding@resend.dev>`;
@@ -61,10 +61,15 @@ const LOGO_ATTACHMENT = {
 // Tables and inline styles are used because email apps ignore most CSS.
 function emailLayout(bodyHtml) {
   const green = EMAIL_BG_COLOR;
+  // Mail apps often ignore inherited colors and sizes, so every paragraph and table cell carries its own.
+  const textStyle = `color:${EMAIL_TEXT_COLOR};font-size:${EMAIL_TEXT_SIZE}px;line-height:1.5;`;
+  bodyHtml = bodyHtml
+    .replace(/<p>/g, `<p style="margin:0 0 12px;${textStyle}">`)
+    .replace(/<td>/g, `<td style="${textStyle}">`);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${green}" style="background:${green};">
   <tr><td align="center" style="padding:24px 16px;">
     <img src="cid:logo" alt="${STUDIO_NAME}" width="${EMAIL_LOGO_WIDTH}" style="display:block;border:0;height:auto;margin:0 auto 16px;">
-    <div style="max-width:600px;text-align:left;font-family:Georgia,serif;font-size:16px;line-height:1.5;color:${EMAIL_TEXT_COLOR};">${bodyHtml}</div>
+    <div style="max-width:600px;text-align:left;font-family:Georgia,serif;font-size:${EMAIL_TEXT_SIZE}px;line-height:1.5;color:${EMAIL_TEXT_COLOR};">${bodyHtml}</div>
   </td></tr>
 </table>`;
 }

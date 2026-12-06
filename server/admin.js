@@ -16,7 +16,13 @@ const ALLOWED_STATUS_CHANGES = {
   cancelled: [],
 };
 
-const { STUDIO_NAME, UNITS_PER_ORDER, MAX_STOCK_QUANTITY, EMAIL_LOG_DEFAULT_DAYS } = require("./config");
+const {
+  STUDIO_NAME, UNITS_PER_ORDER, MAX_STOCK_QUANTITY, EMAIL_LOG_DEFAULT_DAYS,
+  ADMIN_LOGIN_MAX_FAILS, ADMIN_LOGIN_BLOCK_MINUTES,
+} = require("./config");
+
+// Wrong-password counter per IP address (kept in memory): { fails, blockedUntil }.
+const loginFailures = new Map();
 
 function sha256(text) {
   return crypto.createHash("sha256").update(text).digest();
@@ -26,14 +32,30 @@ function sha256(text) {
 function requireAdmin(req, res, next) {
   const password = process.env.ADMIN_PASSWORD;
   if (!password) return res.status(503).send("Admin is locked: set ADMIN_PASSWORD in .env and restart the server.");
+
+  const record = loginFailures.get(req.ip) || { fails: 0, blockedUntil: 0 };
+  if (record.blockedUntil > Date.now()) {
+    return res.status(429).send("Previše pogrešnih pokušaja. Pokušajte ponovo za nekoliko minuta.");
+  }
+
   const [scheme, encoded] = (req.headers.authorization || "").split(" ");
   const [user, ...rest] = Buffer.from(encoded || "", "base64").toString().split(":");
   // Compare hashes in constant time, so response timing does not reveal the password.
   const ok = scheme === "Basic" && user === "admin" && crypto.timingSafeEqual(sha256(rest.join(":")), sha256(password));
   if (!ok) {
+    // A request without any login is just the browser asking for the login box: it is not a wrong guess.
+    if (req.headers.authorization) {
+      record.fails += 1;
+      if (record.fails >= ADMIN_LOGIN_MAX_FAILS) {
+        record.fails = 0;
+        record.blockedUntil = Date.now() + ADMIN_LOGIN_BLOCK_MINUTES * 60 * 1000;
+      }
+      loginFailures.set(req.ip, record);
+    }
     res.set("WWW-Authenticate", 'Basic realm="' + STUDIO_NAME + ' admin"');
     return res.status(401).send("Login required");
   }
+  loginFailures.delete(req.ip);
   next();
 }
 
